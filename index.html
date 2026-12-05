@@ -1,0 +1,2803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OLongatti — Kinetic Lens Typography</title>
+
+  <!-- Google Fonts: Host Grotesk (matching Codrops ClothCarousel) + Geist Mono (telemetry) + Inter & Cormorant Garamond -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300;1,400&family=Geist+Mono:wght@400;500&family=Host+Grotesk:wght@300;400;500;600&family=Inter:wght@300;400;500&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS for responsive layout & clean minimalist UI controls -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (window.tailwind) {
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['"Host Grotesk"', 'Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+              mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+            },
+          },
+        },
+      };
+    }
+  </script>
+
+  <!-- Three.js r128 for subdivided GPU vertex lens distortion + vertical blur / RGB split post-pass -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+
+  <style>
+    :root {
+      --ease-expo: cubic-bezier(0.19, 1, 0.22, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #F3F2EE;
+      color: #0C0C0E;
+      font-family: 'Host Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    #lens-stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 10;
+      background-color: #F3F2EE;
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #lens-stage.is-dragging {
+      cursor: grabbing;
+    }
+
+    #lens-stage.is-hovering-word {
+      cursor: pointer;
+    }
+
+    #lens-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* =========================================================================
+       3. MINIMAL PERIMETER CHROME
+       ========================================================================= */
+    .mono-label {
+      font-family: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+      font-size: 0.6875rem;
+      line-height: 1.3;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    #site-header {
+      color: #0C0C0E;
+      border-bottom: 1px solid transparent;
+      transition: background-color 0.35s var(--ease-expo), border-color 0.35s var(--ease-expo), color 0.35s var(--ease-expo);
+    }
+
+    #site-header.in-chapter.is-scrolled {
+      background-color: rgba(243, 242, 238, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom-color: rgba(12, 12, 14, 0.12);
+    }
+
+    #site-header.in-chapter #home-btn,
+    #site-header.in-chapter #info-btn {
+      color: #FFFFFF;
+    }
+
+    #site-header.in-chapter.is-scrolled #home-btn,
+    #site-header.in-chapter.is-scrolled #info-btn {
+      color: #0C0C0E;
+    }
+
+    #site-header.in-info {
+      color: #0C0C0E;
+      background-color: transparent;
+      border-bottom-color: transparent;
+    }
+
+    #site-header.in-info.is-scrolled {
+      background-color: rgba(243, 242, 238, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom-color: rgba(12, 12, 14, 0.12);
+    }
+
+    #site-header.in-info #info-btn {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #site-header.in-info.is-scrolled #chapter-scroll-bar {
+      opacity: 1;
+    }
+
+    #chapter-scroll-bar {
+      position: absolute;
+      left: 0;
+      bottom: -1px;
+      height: 1px;
+      width: 0%;
+      background-color: rgba(12, 12, 14, 0.65);
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      pointer-events: none;
+    }
+
+    #site-header.in-chapter.is-scrolled #chapter-scroll-bar {
+      opacity: 1;
+    }
+
+    #chapter-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 35;
+      background-color: #F3F2EE;
+      color: #0C0C0E;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+      overflow-y: auto;
+      overflow-x: hidden;
+      display: none;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      -webkit-overflow-scrolling: touch;
+      transition: opacity 0.42s var(--ease-expo), visibility 0.42s var(--ease-expo);
+    }
+
+    #chapter-overlay.is-mounted {
+      display: block;
+    }
+
+    #chapter-overlay.is-visible {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    #chapter-overlay.is-revealing {
+      background-color: transparent;
+    }
+
+    #chapter-overlay.is-revealing .ed-hero {
+      background-color: transparent;
+    }
+
+    #chapter-overlay.is-revealing .ed-chapter-body {
+      opacity: 0;
+      transition: opacity 0.45s var(--ease-expo);
+    }
+
+    #chapter-overlay .ed-chapter-body {
+      opacity: 1;
+      transition: opacity 0.45s var(--ease-expo);
+    }
+
+    #chapter-overlay .type-h2 {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-weight: 400;
+      font-size: clamp(1.75rem, 3.4vw, 3.1rem);
+      line-height: 1.04;
+      letter-spacing: -0.032em;
+    }
+
+    #chapter-overlay .type-serif-light {
+      font-family: 'Cormorant Garamond', Georgia, serif;
+      font-weight: 300;
+    }
+
+    #chapter-overlay .type-body {
+      font-size: 0.9375rem;
+      line-height: 1.64;
+      letter-spacing: -0.012em;
+    }
+
+    #chapter-overlay .text-muted {
+      color: rgba(12, 12, 14, 0.56);
+    }
+
+    #chapter-overlay .border-hairline {
+      border-color: rgba(12, 12, 14, 0.12);
+    }
+
+    .ed-hero {
+      position: relative;
+      width: 100%;
+      min-height: 100svh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background-color: #F3F2EE;
+      cursor: pointer;
+    }
+
+    .ed-hero-media {
+      position: absolute;
+      inset: 0;
+      will-change: transform;
+    }
+
+    #hero-ripple-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .ed-hero-title {
+      margin: 0;
+      font-family: 'Host Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+      font-weight: 500;
+      font-size: clamp(2.25rem, 7.6vw, 8.4rem);
+      line-height: 0.94;
+      letter-spacing: -0.042em;
+      color: #FFFFFF;
+    }
+
+    .ed-hero .ed-hero-title {
+      white-space: nowrap;
+    }
+
+    /* =========================================================================
+       4B. SEAMLESS SHARED-TITLE TRANSITION STAGE (HOME <-> INTERNAL CHAPTER)
+       ========================================================================= */
+    #transition-stage {
+      position: fixed;
+      inset: 0;
+      z-index: 38;
+      pointer-events: none;
+      display: none;
+      overflow: hidden;
+    }
+
+    #transition-stage.is-active {
+      display: block;
+    }
+
+    #transition-curtain {
+      position: absolute;
+      inset: 0;
+      will-change: clip-path, opacity;
+    }
+
+    #transition-title {
+      position: fixed;
+      left: 0;
+      top: 0;
+      margin: 0;
+      padding: 0;
+      font-family: 'Host Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+      font-weight: 500;
+      line-height: 0.94;
+      white-space: nowrap;
+      transform-origin: 50% 50%;
+      will-change: transform, color, opacity;
+      pointer-events: none;
+    }
+
+    .ed-manifesto {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+      font-weight: 400;
+      font-size: clamp(1.45rem, 2.75vw, 2.55rem);
+      line-height: 1.24;
+      letter-spacing: -0.028em;
+      color: #0C0C0E;
+    }
+
+    .ed-plate-btn {
+      display: block;
+      width: 100%;
+      cursor: default;
+    }
+
+    .ed-plate-frame {
+      width: 100%;
+      overflow: hidden;
+      border-radius: 2px;
+      background-color: #E6E4DE;
+    }
+
+    .ed-reveal {
+      opacity: 0;
+      transform: translateY(26px);
+      transition: opacity 0.85s var(--ease-expo), transform 0.85s var(--ease-expo);
+    }
+
+    .ed-reveal.is-in {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .next-chapter-band {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: 100%;
+      min-height: clamp(220px, 32vh, 360px);
+      border: 0;
+      background-color: #F3F2EE;
+      padding: clamp(48px, 7vw, 96px) 0;
+      text-align: left;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    .next-chapter-band .ed-hero-title {
+      color: #0C0C0E;
+    }
+
+    .next-chapter-arrow {
+      display: inline-block;
+      transition: transform 0.55s var(--ease-expo);
+    }
+
+    .next-chapter-band:hover .next-chapter-arrow {
+      transform: translateX(14px);
+    }
+  </style>
+</head>
+<body>
+  <!-- =========================================================================
+       1. FULL-VIEWPORT GPU OPTICAL LENS TYPOGRAPHY STAGE
+       ========================================================================= -->
+  <div id="lens-stage" aria-label="Infinite Kinetic Lens Typography Carousel">
+    <canvas id="lens-canvas"></canvas>
+  </div>
+
+  <!-- =========================================================================
+       2. MINIMAL TOP PERIMETER CHROME (ADAPTS TO ← BACK IN INTERNAL CHAPTERS)
+       ========================================================================= -->
+  <header id="site-header" class="fixed top-0 left-0 right-0 z-40 pointer-events-none px-5 sm:px-9 py-5 flex items-center justify-between gap-4">
+    <div class="pointer-events-auto flex items-baseline gap-3">
+      <button id="home-btn" type="button" class="bg-transparent border-0 p-0 text-base sm:text-lg font-medium tracking-[-0.03em] cursor-pointer text-current hover:opacity-65 transition-opacity">
+        <span id="home-btn-label">OLongatti</span>
+      </button>
+    </div>
+
+    <div class="pointer-events-auto flex items-baseline gap-3">
+      <button id="info-btn" type="button" class="bg-transparent border-0 p-0 text-base sm:text-lg font-medium tracking-[-0.03em] cursor-pointer text-current hover:opacity-65 transition-opacity">
+        Info
+      </button>
+    </div>
+
+    <div id="chapter-scroll-bar" aria-hidden="true"></div>
+  </header>
+
+  <!-- =========================================================================
+       3. FULL-SCREEN SCROLLABLE INTERNAL CHAPTER OVERLAY (LIGHT STUDIO PALETTE)
+       ========================================================================= -->
+  <main id="chapter-overlay" aria-live="polite" aria-hidden="true"></main>
+
+  <!-- =========================================================================
+       5. SEAMLESS SHARED-TITLE TRANSITION LAYER (CURTAIN + FLYING TITLE)
+       ========================================================================= -->
+  <div id="transition-stage" aria-hidden="true">
+    <div id="transition-curtain"></div>
+    <div id="transition-title"></div>
+  </div>
+
+  <!-- =========================================================================
+       APPLICATION SCRIPT — VIRTUAL INFINITE SCROLL + SUBDIVIDED VERTEX LENS
+       DISPLACEMENT (CODROPS / JESPER LANDBERG FORMULA) + VERTICAL BLUR & RGB
+       CHROMATIC SPLIT POST-PASS + AUTOMATIC CANVAS 2D FALLBACK
+       ========================================================================= -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* -----------------------------------------------------------------------
+         1. THE SIX CORE DISCIPLINES (REPLACING RINGS, ARC, FOLD, WAVE, GRID, STRIPE)
+         ----------------------------------------------------------------------- */
+      const FOREST_PLATES = [
+        'https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1511497584788-876760111969?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1502082553048-f009c37129b9?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1425913397330-cf8af2ff40a1?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1518173946687-a4c8892bbd9f?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1473448912268-2022ce9509d8?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1476231682828-37e571bc172f?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1503435980610-a51f3ddfee50?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1440342359743-84fcb8c21f21?auto=format&fit=crop&w=1600&q=85',
+        'https://images.unsplash.com/photo-1591710668263-bee1e9db2a26?auto=format&fit=crop&w=1600&q=85',
+      ];
+
+      function getForestPlateSet(offset) {
+        const list = [];
+        for (let i = 0; i < 7; i++) {
+          list.push(FOREST_PLATES[(offset + i) % FOREST_PLATES.length]);
+        }
+        return list;
+      }
+
+      const TERMS = [
+        {
+          id: 'design',
+          num: '01',
+          label: 'Amazon',
+          color: '#2B5082',
+          heroImage: './images/design-hero.jpg',
+  plates: [
+'./images/design-plate-01.jpg',
+'./images/design-plate-02.jpg',
+'./images/design-plate-03.jpg',
+'./images/design-plate-04.jpg',
+'./images/design-plate-05.jpg',
+'./images/design-plate-06.jpg',
+'./images/design-plate-07.jpg',
+  ],
+          manifesto: 'Design is the structural discipline that unifies flagship storytelling and 1P e-commerce—scaling effortlessly from quiet foundational grids to expressive product launches.',
+          note: 'Across Amazon Devices, Rivian, and Google Hardware, systems are built to elevate taste while remaining clear, modular, and engineered for global conversion.',
+          spreadTitle: 'Material & System Architecture',
+          spreadCopy: 'Each touchpoint balances precision hardware silhouettes against restrained gallery surfaces so visual cohesion feels felt rather than forced.',
+        },
+        {
+          id: 'typography',
+          num: '02',
+          label: 'Google Store',
+          color: '#F3F2EE',
+          heroImage: './images/Google-hero.jpg',
+  plates: [
+'./images/Google-01.jpg',
+'./images/Google-02.mp4',
+'./images/Google-03.mp4',
+'./images/Google-04.jpg',
+'./images/Google-05.mp4',
+'./images/Google-06.jpg',
+'./images/Google-07.jpg',
+  ],
+          manifesto: 'Typography establishes architectural tension—pairing razor-tight Swiss grotesque headlines with luminous serif contrast and disciplined monospace telemetry.',
+          note: 'Scale, tracking, and generous margins act as spatial framing devices, letting copy breathe like an exhibition catalogue across every viewport.',
+          spreadTitle: 'Google Pixel Buds',
+          spreadCopy: 'From tight negative tracking at display scale to crisp tabular metadata, every typographic decision reinforces calm editorial poise.',
+        },
+        {
+          id: 'color',
+          num: '03',
+          label: 'Verizon',
+          color: '#8E887E',
+          heroImage: './images/color-hero.jpg',
+  plates: [
+'./images/color-plate-01.jpg',
+'./images/color-plate-02.jpg',
+'./images/color-plate-03.jpg',
+'./images/color-plate-04.jpg',
+'./images/color-plate-05.jpg',
+'./images/color-plate-06.jpg',
+'./images/color-plate-07.jpg',
+  ],
+          manifesto: 'Color enters through the work itself. Pure black gallery walls keep the interface neutral so atmospheric pigments, hardware finishes, and photography command undivided focus.',
+          note: 'When chromatic fields appear, they are sourced from architectural daylight, stone, anodized metals, and luminous dusk chambers—always verified for contrast.',
+          spreadTitle: 'Gallery Neutrality & Pigment',
+          spreadCopy: 'Restrained neutral grounds amplify subtle warmth, letting a single cinnabar accent or plum light field resonate with museum-grade intensity.',
+        },
+        {
+          id: 'art-direction',
+          num: '04',
+          label: 'BeoPlay',
+          color: '#D95338',
+          heroImage: './images/art-direction-hero.jpg',
+  plates: [
+    './images/art-direction-plate-01.jpg',
+    './images/art-direction-plate-02.jpg',
+    './images/art-direction-plate-03.jpg',
+    './images/art-direction-plate-04.jpg',
+    './images/art-direction-plate-05.jpg',
+    './images/art-direction-plate-06.jpg',
+    './images/art-direction-plate-07.jpg',
+  ],
+          manifesto: 'Art direction turns hardware and brand worlds into unmistakable visual atmospheres—where sculptural light, silence, and architectural scale carry the narrative before a single word is read.',
+          note: 'Every frame is composed with cinema-lens restraint: warm travertine daylight, calibrated shadows, and deliberate negative space that let products feel timeless rather than promotional.',
+          spreadTitle: 'Framing, Light & Scale',
+          spreadCopy: 'Alternating widescreen horizons with intimate vertical studies creates editorial pacing—rewarding stillness while guiding the eye from architectural context into material craft.',
+        },
+        {
+          id: 'motion',
+          num: '05',
+          label: 'SAP',
+          color: '#2F6652',
+          heroImage: './images/motion-hero.jpg',
+  plates: [
+'./images/motion-plate-01.jpg',
+'./images/motion-plate-02.jpg',
+'./images/motion-plate-03.jpg',
+'./images/motion-plate-04.jpg',
+'./images/motion-plate-05.jpg',
+'./images/motion-plate-06.jpg',
+'./images/motion-plate-07.jpg',
+  ],
+          manifesto: 'Motion is structural rather than decorative. Exponential deceleration, subtle physical weight, and quiet pauses between states make digital surfaces feel genuinely engineered.',
+          note: 'From WebGL spatial carousels to micro-transitions, timing curves are tuned so movement guides attention effortlessly and never demands it.',
+          spreadTitle: 'Kinetic Cadence & Weight',
+          spreadCopy: 'Choreographed curves echo real optical inertia—accelerating cleanly out of rest and settling softly into place with zero abrupt stops.',
+        },
+        {
+          id: 'prototype',
+          num: '06',
+          label: 'Rockwool',
+          color: '#C48B3B',
+         heroImage: './images/prototype-hero.jpg',
+  plates: [
+'./images/prototype-plate-01.jpg',
+'./images/prototype-plate-02.jpg',
+'./images/prototype-plate-03.jpg',
+'./images/prototype-plate-04.jpg',
+'./images/prototype-plate-05.jpg',
+'./images/prototype-plate-06.jpg',
+'./images/prototype-plate-07.jpg',
+  ],
+          manifesto: 'Prototyping directly in live browser physics bridges creative direction and engineering—validating depth, shader deformation, and touch inertia before production begins.',
+          note: 'Instead of static redlines, interactive artifacts let teams experience exact camera perspectives, spring damping, and state choreography firsthand.',
+          spreadTitle: 'Spatial Artifacts in Code',
+          spreadCopy: 'Testing light, refraction, and pointer responsiveness in real time reveals subtleties no static deck can capture.',
+        },
+      ];
+
+      // Preload all 6 chapter hero images with CORS enabled so WebGL spectral refraction renders on frame 1
+      const preloadedHeroes = {};
+      TERMS.forEach(function (term) {
+        if (!term.heroImage) return;
+        const img = new Image();
+        img.src = term.heroImage;
+        preloadedHeroes[term.id] = img;
+      });
+
+      /* -----------------------------------------------------------------------
+         2. APPLICATION STATE & DEFAULT OPTICS CONSTANTS
+         ----------------------------------------------------------------------- */
+      const DEFAULTS = {
+        lensPower: 0.62,
+        chromaStrength: 1.0,
+        blurStrength: 1.0,
+      };
+
+      const state = {
+        theme: 'light', // 'light' | 'dark'
+        driftEnabled: true,
+        opticsOpen: false,
+        showGuide: false,
+        chapterOpen: false,
+        openChapterId: null,
+        chapterCleanups: [],
+
+        // Shared-title transition choreography state
+        isTransitioning: false,
+        transitionHideTermIdx: -1,
+        transitionHideItem: null,
+        stageSiblingOpacity: 1,
+        targetSiblingOpacity: 1,
+
+        // Optics uniforms (live-tunable)
+        lensPower: DEFAULTS.lensPower,
+        chromaStrength: DEFAULTS.chromaStrength,
+        blurStrength: DEFAULTS.blurStrength,
+
+        // Unified virtual vertical scroll (no native document scroll)
+        targetY: 0,
+        currentY: 0,
+        velocity: 0,
+        smoothVel: 0,
+        totalStripHeight: 2400,
+        activeIndex: 0,
+
+        // Pointer & drag interaction
+        isDragging: false,
+        dragStartY: 0,
+        dragLastY: 0,
+        dragDistance: 0,
+        pointerX: 0,
+        pointerY: 0,
+        pointerInside: false,
+        hoveredIndex: -1,
+        lensOffsetX: 0,
+        lensOffsetY: 0,
+        lastInteractTime: performance.now(),
+      };
+
+      let appStarted = false;
+
+      function initApp() {
+        if (appStarted) return;
+        appStarted = true;
+
+        const el = {
+          stage: document.getElementById('lens-stage'),
+          canvas: document.getElementById('lens-canvas'),
+          siteHeader: document.getElementById('site-header'),
+          homeBtn: document.getElementById('home-btn'),
+          homeBtnLabel: document.getElementById('home-btn-label'),
+          infoBtn: document.getElementById('info-btn'),
+          scrollBar: document.getElementById('chapter-scroll-bar'),
+          chapterOverlay: document.getElementById('chapter-overlay'),
+          transitionStage: document.getElementById('transition-stage'),
+          transitionCurtain: document.getElementById('transition-curtain'),
+          transitionTitle: document.getElementById('transition-title'),
+        };
+
+        /* ---------------------------------------------------------------------
+           4. HIGH-DPI TYPOGRAPHY TEXTURE BAKER (SHARP AT MAGNIFIED LENS SCALE)
+           --------------------------------------------------------------------- */
+        function getThemeColors() {
+          if (state.theme === 'dark') {
+            return {
+              bgHex: 0x060607,
+              bgCss: '#060607',
+              inkCss: '#F5F4F0',
+              mutedCss: '#5A5A60',
+              centerHex: 0xF5F4F0,
+              mutedHex: 0x5A5A60,
+            };
+          }
+          return {
+            bgHex: 0xF3F2EE,
+            bgCss: '#F3F2EE',
+            inkCss: '#000000',
+            mutedCss: '#C5C5C5',
+            centerHex: 0x000000,
+            mutedHex: 0xC5C5C5,
+          };
+        }
+
+        function lerpHexCss(hexA, hexB, t) {
+          const clamped = Math.max(0, Math.min(1, t));
+          const rA = (hexA >> 16) & 255;
+          const gA = (hexA >> 8) & 255;
+          const bA = hexA & 255;
+          const rB = (hexB >> 16) & 255;
+          const gB = (hexB >> 8) & 255;
+          const bB = hexB & 255;
+          const r = Math.round(rA + (rB - rA) * clamped);
+          const g = Math.round(gA + (gB - gA) * clamped);
+          const b = Math.round(bA + (bB - bA) * clamped);
+          return 'rgb(' + r + ', ' + g + ', ' + b + ')';
+        }
+
+        /**
+         * Computes responsive monumental font size & tight vertical row spacing for the viewport.
+         */
+        function computeTypeMetrics(vw, vh) {
+          const base = Math.min(vh * 0.209, vw * 0.1375);
+          const fontSize = Math.max(51, Math.min(base, 215));
+          const gap = -Math.round(fontSize * 0.28);
+          return { fontSize: fontSize, gap: gap };
+        }
+
+        /**
+         * Renders a single term onto a crisp 2x supersampled canvas for GPU mapping.
+         */
+        function bakeTermCanvas(label, fontSize, inkCss) {
+          const dpr = Math.min(window.devicePixelRatio || 1, 2) * 1.5;
+          const fontStr = '500 ' + fontSize + 'px "Host Grotesk", "Inter", -apple-system, sans-serif';
+          const letterSpacing = -fontSize * 0.042;
+
+          const measurer = document.createElement('canvas').getContext('2d');
+          measurer.font = fontStr;
+          const chars = Array.from(label);
+          let textW = 0;
+          for (let i = 0; i < chars.length; i++) {
+            textW += measurer.measureText(chars[i]).width;
+            if (i < chars.length - 1) textW += letterSpacing;
+          }
+
+          const padX = Math.ceil(fontSize * 0.16);
+          const padY = Math.ceil(fontSize * 0.14);
+          const cssW = Math.ceil(textW + padX * 2);
+          const cssH = Math.ceil(fontSize * 1.06 + padY * 2);
+
+          const cv = document.createElement('canvas');
+          cv.width = Math.max(2, Math.round(cssW * dpr));
+          cv.height = Math.max(2, Math.round(cssH * dpr));
+          const ctx = cv.getContext('2d');
+          ctx.scale(dpr, dpr);
+          ctx.font = fontStr;
+          ctx.fillStyle = inkCss;
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'left';
+
+          let cursorX = padX;
+          const centerY = cssH * 0.52;
+          for (let i = 0; i < chars.length; i++) {
+            ctx.fillText(chars[i], cursorX, centerY);
+            cursorX += measurer.measureText(chars[i]).width + letterSpacing;
+          }
+
+          return { canvas: cv, width: cssW, height: cssH };
+        }
+
+        /* ---------------------------------------------------------------------
+           5. SHARED LENS GEOMETRY HELPERS (EXACT CODROPS / JESPER LANDBERG MATH)
+           --------------------------------------------------------------------- */
+        function getLensParams(vw, vh) {
+          const reach = Math.min(vh * 0.5, vw * 0.52);
+          const cx = vw * 0.5 + state.lensOffsetX;
+          const cy = vh * 0.5 + state.lensOffsetY;
+          return { cx: cx, cy: cy, reach: reach };
+        }
+
+        /* ---------------------------------------------------------------------
+           6. TWO-PASS THREE.JS WEBGL ENGINE:
+              PASS 1 — SUBDIVIDED GLYPH PLANES WITH EXACT LENS VERTEX DISPLACEMENT
+              PASS 2 — VERTICAL EDGE BLUR & PRISMATIC RGB COLOR SPLIT POST-PASS
+           --------------------------------------------------------------------- */
+        let engine = null;
+
+        function createWebGLEngine() {
+          if (!window.THREE) throw new Error('Three.js not loaded');
+
+          const renderer = new THREE.WebGLRenderer({
+            canvas: el.canvas,
+            antialias: true,
+            alpha: false,
+            powerPreference: 'high-performance',
+          });
+          const maxAniso = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4;
+
+          // --- PASS 1: Orthographic pixel-space scene for scrolling typography ---
+          const scene = new THREE.Scene();
+          const camera = new THREE.OrthographicCamera(0, 1280, 800, 0, -100, 100);
+          camera.position.z = 10;
+
+          // Offscreen high-DPI render target for Pass 2 post-processing
+          const renderTarget = new THREE.WebGLRenderTarget(1280, 800, {
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+            format: THREE.RGBAFormat,
+            depthBuffer: false,
+            stencilBuffer: false,
+          });
+
+          // Exact GLSL translation of Jesper Landberg's WGSL lens vertex displacement:
+          // let q = (at - middle) / reach;
+          // let far = length(q);
+          // let k = POWER * step(far, 1.0);
+          // let fall = 1.0 - far * far;
+          // at = middle + q * reach * (1.0 + k * fall * fall);
+          const textVertexShader = [
+            'uniform vec2 uLensCenter;',
+            'uniform float uLensRadius;',
+            'uniform float uLensPower;',
+            'uniform float uStretch;',
+            'varying vec2 vUv;',
+            'varying float vLensFar;',
+            'void main() {',
+            '  vUv = uv;',
+            '  vec4 worldPos = modelMatrix * vec4(position, 1.0);',
+            '  // Subtle inertial vertical stretch proportional to vertical scroll velocity',
+            '  worldPos.y += (uv.y - 0.5) * uStretch;',
+            '  vec2 at = worldPos.xy;',
+            '  vec2 q = (at - uLensCenter) / max(uLensRadius, 1.0);',
+            '  float far = length(q);',
+            '  float k = uLensPower * step(far, 1.0);',
+            '  float fall = 1.0 - far * far;',
+            '  vec2 displaced = uLensCenter + q * uLensRadius * (1.0 + k * fall * fall);',
+            '  worldPos.xy = displaced;',
+            '  vLensFar = far;',
+            '  gl_Position = projectionMatrix * viewMatrix * worldPos;',
+            '}',
+          ].join('\n');
+
+          const textFragmentShader = [
+            'uniform sampler2D uMap;',
+            'uniform float uOpacity;',
+            'uniform vec3 uColorMuted;',
+            'uniform vec3 uColorCenter;',
+            'uniform float uCenterFocus;',
+            'varying vec2 vUv;',
+            'varying float vLensFar;',
+            'void main() {',
+            '  vec4 tex = texture2D(uMap, vUv);',
+            '  if (tex.a < 0.004) discard;',
+            '  // Smooth color transition from #C5C5C5 (off-center) to #000000 (centered)',
+            '  vec3 ink = mix(uColorMuted, uColorCenter, uCenterFocus);',
+            '  gl_FragColor = vec4(ink, tex.a * uOpacity);',
+            '}',
+          ].join('\n');
+
+          // --- PASS 2: Fullscreen Post-Pass (Vertical Edge Blur + Prismatic RGB Split) ---
+          const postScene = new THREE.Scene();
+          const postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+          const postVertexShader = [
+            'varying vec2 vUv;',
+            'void main() {',
+            '  vUv = uv;',
+            '  gl_Position = vec4(position.xy, 0.0, 1.0);',
+            '}',
+          ].join('\n');
+
+          const postFragmentShader = [
+            'uniform sampler2D tDiffuse;',
+            'uniform vec2 uViewport;',
+            'uniform vec2 uLensCenter;',
+            'uniform float uLensRadius;',
+            'uniform float uBlurStrength;',
+            'uniform float uChromaStrength;',
+            'uniform float uVelocity;',
+            'varying vec2 vUv;',
+            '',
+            'vec3 sampleBlurred(vec2 uv, vec2 offset) {',
+            '  // 9-tap circular bokeh kernel for silky optical edge softening',
+            '  vec3 sum = texture2D(tDiffuse, uv).rgb * 0.24;',
+            '  sum += texture2D(tDiffuse, uv + offset * vec2( 1.0,  0.0)).rgb * 0.11;',
+            '  sum += texture2D(tDiffuse, uv + offset * vec2(-1.0,  0.0)).rgb * 0.11;',
+            '  sum += texture2D(tDiffuse, uv + offset * vec2( 0.0,  1.0)).rgb * 0.11;',
+            '  sum += texture2D(tDiffuse, uv + offset * vec2( 0.0, -1.0)).rgb * 0.11;',
+            '  sum += texture2D(tDiffuse, uv + offset * vec2( 0.707,  0.707)).rgb * 0.08;',
+            '  sum += texture2D(tDiffuse, uv + offset * vec2(-0.707,  0.707)).rgb * 0.08;',
+            '  sum += texture2D(tDiffuse, uv + offset * vec2( 0.707, -0.707)).rgb * 0.08;',
+            '  sum += texture2D(tDiffuse, uv + offset * vec2(-0.707, -0.707)).rgb * 0.08;',
+            '  return sum;',
+            '}',
+            '',
+            'void main() {',
+            '  vec2 texel = 1.0 / max(uViewport, vec2(1.0));',
+            '  // Vertical distance from center (0 at middle, 1 at top & bottom of screen)',
+            '  float vDist = abs(vUv.y - 0.5) * 2.0;',
+            '  float edgeMask = smoothstep(0.10, 0.96, vDist);',
+            '  float edgePow = edgeMask * edgeMask;',
+            '',
+            '  // Radial lens coordinates in pixel space for subtle lens-rim optical refraction',
+            '  vec2 px = vUv * uViewport;',
+            '  vec2 q = (px - uLensCenter) / max(uLensRadius, 1.0);',
+            '  float far = length(q);',
+            '  float lensRim = smoothstep(0.42, 0.94, far) * (1.0 - smoothstep(0.94, 1.24, far));',
+            '  vec2 radialDir = far > 0.001 ? normalize(q) : vec2(0.0);',
+            '',
+            '  float velBoost = clamp(abs(uVelocity) * 0.00022, 0.0, 0.42);',
+            '',
+            '  // Blur grows smoothly toward top & bottom of the screen + tiny rim softness',
+            '  float blurRadiusPx = (edgePow * 13.5 + lensRim * 2.4) * uBlurStrength * (1.0 + velBoost * 0.65);',
+            '  vec2 blurOffset = texel * blurRadiusPx;',
+            '',
+            '  // Split colours toward the top & bottom of the screen + glass rim prism',
+            '  float dirY = (vUv.y - 0.5) * 2.0;',
+            '  float splitYPx = dirY * (edgePow * 14.5 + 1.4) * uChromaStrength * (1.0 + velBoost * 1.25);',
+            '  vec2 chromaOffset = (vec2(0.0, splitYPx) + radialDir * (lensRim * 4.2 * uChromaStrength)) * texel;',
+            '',
+            '  float r = sampleBlurred(clamp(vUv + chromaOffset, 0.001, 0.999), blurOffset).r;',
+            '  float g = sampleBlurred(vUv, blurOffset).g;',
+            '  float b = sampleBlurred(clamp(vUv - chromaOffset, 0.001, 0.999), blurOffset).b;',
+            '',
+            '  gl_FragColor = vec4(r, g, b, 1.0);',
+            '}',
+          ].join('\n');
+
+          const postMat = new THREE.ShaderMaterial({
+            uniforms: {
+              tDiffuse: { value: renderTarget.texture },
+              uViewport: { value: new THREE.Vector2(1280, 800) },
+              uLensCenter: { value: new THREE.Vector2(640, 400) },
+              uLensRadius: { value: 400 },
+              uBlurStrength: { value: state.blurStrength },
+              uChromaStrength: { value: state.chromaStrength },
+              uVelocity: { value: 0 },
+            },
+            vertexShader: postVertexShader,
+            fragmentShader: postFragmentShader,
+            depthTest: false,
+            depthWrite: false,
+          });
+
+          const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat);
+          postScene.add(postQuad);
+
+          // Scrolling term mesh instances (rebuilt smoothly on resize or theme/font load)
+          let wordItems = [];
+          let sharedTextures = [];
+          let oneCycleHeight = 0;
+
+          function clearMeshes() {
+            wordItems.forEach(function (it) {
+              scene.remove(it.mesh);
+              it.mesh.geometry.dispose();
+              it.mat.dispose();
+            });
+            sharedTextures.forEach(function (tex) { tex.dispose(); });
+            wordItems = [];
+            sharedTextures = [];
+          }
+
+          function rebuildStrip() {
+            clearMeshes();
+            const vw = Math.max(window.innerWidth || 1280, 320);
+            const vh = Math.max(window.innerHeight || 800, 320);
+            const metrics = computeTypeMetrics(vw, vh);
+            const colors = getThemeColors();
+
+            const baked = TERMS.map(function (term) {
+              const info = bakeTermCanvas(term.label, metrics.fontSize, '#FFFFFF');
+              const tex = new THREE.CanvasTexture(info.canvas);
+              tex.anisotropy = Math.min(maxAniso, 8);
+              tex.minFilter = THREE.LinearFilter;
+              tex.magFilter = THREE.LinearFilter;
+              tex.needsUpdate = true;
+              sharedTextures.push(tex);
+              return { term: term, tex: tex, width: info.width, height: info.height };
+            });
+
+            oneCycleHeight = baked.reduce(function (acc, b) {
+              return acc + b.height + metrics.gap;
+            }, 0);
+
+            // Ensure at least 2 full vertical cycles (exceeding 2.6x viewport height)
+            const cycles = Math.max(2, Math.ceil((vh * 2.6) / Math.max(oneCycleHeight, 1)));
+            state.totalStripHeight = oneCycleHeight * cycles;
+
+            let cursor = 0;
+            for (let c = 0; c < cycles; c++) {
+              for (let i = 0; i < baked.length; i++) {
+                const b = baked[i];
+                const centerY = cursor + b.height * 0.5;
+                cursor += b.height + metrics.gap;
+
+                // Finely subdivided quad (proportional to word length, ~6+ segments per glyph!)
+                const segX = Math.max(32, Math.min(96, Math.round(b.term.label.length * 8)));
+                const segY = 20;
+                const geo = new THREE.PlaneGeometry(b.width, b.height, segX, segY);
+
+                const mat = new THREE.ShaderMaterial({
+                  uniforms: {
+                    uMap: { value: b.tex },
+                    uLensCenter: { value: new THREE.Vector2(vw * 0.5, vh * 0.5) },
+                    uLensRadius: { value: vh * 0.5 },
+                    uLensPower: { value: state.lensPower },
+                    uStretch: { value: 0 },
+                    uOpacity: { value: 1.0 },
+                    uColorMuted: { value: new THREE.Color(colors.mutedHex) },
+                    uColorCenter: { value: new THREE.Color(colors.centerHex) },
+                    uCenterFocus: { value: 0.0 },
+                  },
+                  vertexShader: textVertexShader,
+                  fragmentShader: textFragmentShader,
+                  transparent: true,
+                  depthTest: false,
+                  depthWrite: false,
+                });
+
+                const mesh = new THREE.Mesh(geo, mat);
+                scene.add(mesh);
+
+                wordItems.push({
+                  termIdx: i,
+                  term: b.term,
+                  baseY: centerY,
+                  width: b.width,
+                  height: b.height,
+                  screenY: centerY,
+                  centerFocus: 0,
+                  mesh: mesh,
+                  mat: mat,
+                });
+              }
+            }
+
+            // On initial load, center Term 0 ("Design") right inside the circular optical lens
+            if (!initCentered && wordItems.length) {
+              initCentered = true;
+              const startOffset = wordItems[0].baseY - vh * 0.5;
+              state.currentY = startOffset - 220; // Subtle graceful glide-in on first load
+              state.targetY = startOffset;
+            }
+          }
+
+          let initCentered = false;
+
+          function resize() {
+            const vw = Math.max(window.innerWidth || 1280, 320);
+            const vh = Math.max(window.innerHeight || 800, 320);
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            renderer.setPixelRatio(dpr);
+            renderer.setSize(vw, vh, false);
+
+            renderTarget.setSize(Math.round(vw * dpr), Math.round(vh * dpr));
+
+            camera.left = 0;
+            camera.right = vw;
+            camera.top = vh;
+            camera.bottom = 0;
+            camera.updateProjectionMatrix();
+
+            postMat.uniforms.uViewport.value.set(vw, vh);
+
+            rebuildStrip();
+          }
+
+          function getItems() {
+            return wordItems;
+          }
+
+          function getOneCycleHeight() {
+            return oneCycleHeight;
+          }
+
+          function render() {
+            const vw = Math.max(window.innerWidth || 1280, 320);
+            const vh = Math.max(window.innerHeight || 800, 320);
+            const lp = getLensParams(vw, vh);
+            const colors = getThemeColors();
+
+            // Convert DOM top-left lens center to WebGL bottom-left pixel coordinates
+            const glLensY = vh - lp.cy;
+
+            // Dynamic lens breath with scroll velocity (clamped gracefully like CARRY/JOLT)
+            const speedNorm = Math.min(Math.abs(state.smoothVel) / 2400, 1.0);
+            const livePower = Math.min(1.12, state.lensPower + speedNorm * 0.12);
+            const stretchPx = Math.min(32, Math.abs(state.smoothVel) * 0.014);
+
+            const totalH = Math.max(state.totalStripHeight, 1);
+            const wrapBottomLimit = totalH - Math.max(vh * 0.4, 340);
+
+            let bestIdx = state.activeIndex;
+            let bestDist = Infinity;
+            const siblingAlpha = state.stageSiblingOpacity;
+            const disperseFactor = (1 - siblingAlpha) * 0.16;
+            const rowPitch = oneCycleHeight / Math.max(TERMS.length, 1);
+            const focusSpan = Math.max(rowPitch * 0.78, 80);
+
+            for (let i = 0; i < wordItems.length; i++) {
+              const it = wordItems[i];
+              let domY = (((it.baseY - state.currentY) % totalH) + totalH) % totalH;
+              if (domY > wrapBottomLimit) domY -= totalH;
+              it.screenY = domY;
+
+              const dist = Math.abs(domY - vh * 0.5);
+              const rawFocus = Math.max(0, 1 - dist / focusSpan);
+              const centerFocus = rawFocus * rawFocus * (3 - 2 * rawFocus);
+              it.centerFocus = centerFocus;
+
+              // Gently part non-selected words outward as the chosen title takes flight
+              const isHiddenForFlight =
+                (state.transitionHideItem && it === state.transitionHideItem) ||
+                (!state.transitionHideItem && state.transitionHideTermIdx === it.termIdx && Math.abs(domY - vh * 0.5) < vh * 0.55);
+              const renderDomY = domY + (domY - vh * 0.5) * disperseFactor;
+
+              const glY = vh - renderDomY;
+              it.mesh.position.set(vw * 0.5, glY, 0);
+              it.mat.uniforms.uLensCenter.value.set(lp.cx, glLensY);
+              it.mat.uniforms.uLensRadius.value = lp.reach;
+              it.mat.uniforms.uLensPower.value = livePower;
+              it.mat.uniforms.uStretch.value = stretchPx;
+              it.mat.uniforms.uOpacity.value = isHiddenForFlight ? 0.0 : siblingAlpha;
+              it.mat.uniforms.uColorMuted.value.setHex(colors.mutedHex);
+              it.mat.uniforms.uColorCenter.value.setHex(colors.centerHex);
+              it.mat.uniforms.uCenterFocus.value = centerFocus;
+
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestIdx = it.termIdx;
+              }
+            }
+
+            if (bestIdx !== state.activeIndex) {
+              state.activeIndex = bestIdx;
+            }
+
+            // Pass 1: Render curved lens typography into offscreen target
+            renderer.setRenderTarget(renderTarget);
+            renderer.setClearColor(colors.bgHex, 1);
+            renderer.clear();
+            renderer.render(scene, camera);
+
+            // Pass 2: Apply vertical edge blur & prismatic RGB split to screen
+            postMat.uniforms.uLensCenter.value.set(lp.cx, glLensY);
+            postMat.uniforms.uLensRadius.value = lp.reach;
+            postMat.uniforms.uBlurStrength.value = state.blurStrength;
+            postMat.uniforms.uChromaStrength.value = state.chromaStrength;
+            postMat.uniforms.uVelocity.value = state.smoothVel;
+
+            renderer.setRenderTarget(null);
+            renderer.render(postScene, postCamera);
+          }
+
+          resize();
+
+          return {
+            type: 'webgl',
+            resize: resize,
+            rebuildTheme: rebuildStrip,
+            render: render,
+            getItems: getItems,
+            getOneCycleHeight: getOneCycleHeight,
+          };
+        }
+
+        /* ---------------------------------------------------------------------
+           7. AUTOMATIC CANVAS 2D FALLBACK (IF WEBGL IS UNAVAILABLE)
+           --------------------------------------------------------------------- */
+        function createCanvas2DFallbackEngine() {
+          let ctx = el.canvas.getContext('2d');
+          if (!ctx && el.canvas.parentNode) {
+            const fresh = document.createElement('canvas');
+            fresh.id = 'lens-canvas';
+            el.canvas.parentNode.replaceChild(fresh, el.canvas);
+            el.canvas = fresh;
+            ctx = el.canvas.getContext('2d');
+          }
+
+          let wordItems = [];
+          let oneCycleHeight = 0;
+          let initCentered = false;
+
+          function rebuildStrip() {
+            const vw = Math.max(window.innerWidth || 1280, 320);
+            const vh = Math.max(window.innerHeight || 800, 320);
+            const metrics = computeTypeMetrics(vw, vh);
+            const colors = getThemeColors();
+
+            const baked = TERMS.map(function (term) {
+              const mutedInfo = bakeTermCanvas(term.label, metrics.fontSize, colors.mutedCss);
+              const centerInfo = bakeTermCanvas(term.label, metrics.fontSize, colors.inkCss);
+              return {
+                term: term,
+                canvasMuted: mutedInfo.canvas,
+                canvasCenter: centerInfo.canvas,
+                width: mutedInfo.width,
+                height: mutedInfo.height,
+              };
+            });
+
+            oneCycleHeight = baked.reduce(function (acc, b) { return acc + b.height + metrics.gap; }, 0);
+            const cycles = Math.max(2, Math.ceil((vh * 2.6) / Math.max(oneCycleHeight, 1)));
+            state.totalStripHeight = oneCycleHeight * cycles;
+
+            wordItems = [];
+            let cursor = 0;
+            for (let c = 0; c < cycles; c++) {
+              for (let i = 0; i < baked.length; i++) {
+                const b = baked[i];
+                const centerY = cursor + b.height * 0.5;
+                cursor += b.height + metrics.gap;
+                wordItems.push({
+                  termIdx: i,
+                  term: b.term,
+                  canvasMuted: b.canvasMuted,
+                  canvasCenter: b.canvasCenter,
+                  baseY: centerY,
+                  width: b.width,
+                  height: b.height,
+                  screenY: centerY,
+                  centerFocus: 0,
+                });
+              }
+            }
+
+            if (!initCentered && wordItems.length) {
+              initCentered = true;
+              const startOffset = wordItems[0].baseY - vh * 0.5;
+              state.currentY = startOffset - 220;
+              state.targetY = startOffset;
+            }
+          }
+
+          function resize() {
+            if (!ctx) return;
+            const vw = Math.max(window.innerWidth || 1280, 320);
+            const vh = Math.max(window.innerHeight || 800, 320);
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            el.canvas.width = Math.round(vw * dpr);
+            el.canvas.height = Math.round(vh * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            rebuildStrip();
+          }
+
+          function render() {
+            if (!ctx) return;
+            const vw = Math.max(window.innerWidth || 1280, 320);
+            const vh = Math.max(window.innerHeight || 800, 320);
+            const lp = getLensParams(vw, vh);
+            const colors = getThemeColors();
+
+            ctx.fillStyle = colors.bgCss;
+            ctx.fillRect(0, 0, vw, vh);
+
+            const totalH = Math.max(state.totalStripHeight, 1);
+            const wrapBottomLimit = totalH - Math.max(vh * 0.4, 340);
+
+            let bestIdx = state.activeIndex;
+            let bestDist = Infinity;
+            const siblingAlpha = state.stageSiblingOpacity;
+            const disperseFactor = (1 - siblingAlpha) * 0.16;
+            const rowPitch = oneCycleHeight / Math.max(TERMS.length, 1);
+            const focusSpan = Math.max(rowPitch * 0.78, 80);
+
+            for (let i = 0; i < wordItems.length; i++) {
+              const it = wordItems[i];
+              let domY = (((it.baseY - state.currentY) % totalH) + totalH) % totalH;
+              if (domY > wrapBottomLimit) domY -= totalH;
+              it.screenY = domY;
+
+              const dist = Math.abs(domY - vh * 0.5);
+              const rawFocus = Math.max(0, 1 - dist / focusSpan);
+              const centerFocus = rawFocus * rawFocus * (3 - 2 * rawFocus);
+              it.centerFocus = centerFocus;
+
+              if (dist < bestDist) {
+                bestDist = dist;
+                bestIdx = it.termIdx;
+              }
+
+              const isHiddenForFlight =
+                (state.transitionHideItem && it === state.transitionHideItem) ||
+                (!state.transitionHideItem && state.transitionHideTermIdx === it.termIdx && Math.abs(domY - vh * 0.5) < vh * 0.55);
+              if (isHiddenForFlight || siblingAlpha <= 0.004) continue;
+
+              const renderDomY = domY + (domY - vh * 0.5) * disperseFactor;
+              if (renderDomY + it.height < -150 || renderDomY - it.height > vh + 150) continue;
+
+              // Slice word horizontally to approximate Jesper's radial lens magnification
+              ctx.save();
+              const slices = 20;
+              const srcSliceH = it.canvasMuted.height / slices;
+              const dstSliceH = it.height / slices;
+              for (let s = 0; s < slices; s++) {
+                const sy = renderDomY - it.height * 0.5 + (s + 0.5) * dstSliceH;
+                const qy = (sy - lp.cy) / Math.max(lp.reach, 1);
+                const far = Math.abs(qy);
+                const k = far < 1 ? state.lensPower * Math.pow(1 - far * far, 2) : 0;
+                const dyCenter = lp.cy + qy * lp.reach * (1 + k);
+                const scaleX = 1 + k * 0.85;
+                const drawW = it.width * scaleX;
+                const drawH = dstSliceH * (1 + k) + 1;
+                if (centerFocus < 0.999) {
+                  ctx.globalAlpha = siblingAlpha * (1 - centerFocus);
+                  ctx.drawImage(
+                    it.canvasMuted,
+                    0,
+                    s * srcSliceH,
+                    it.canvasMuted.width,
+                    srcSliceH,
+                    vw * 0.5 - drawW * 0.5,
+                    dyCenter - drawH * 0.5,
+                    drawW,
+                    drawH
+                  );
+                }
+                if (centerFocus > 0.001) {
+                  ctx.globalAlpha = siblingAlpha * centerFocus;
+                  ctx.drawImage(
+                    it.canvasCenter,
+                    0,
+                    s * srcSliceH,
+                    it.canvasCenter.width,
+                    srcSliceH,
+                    vw * 0.5 - drawW * 0.5,
+                    dyCenter - drawH * 0.5,
+                    drawW,
+                    drawH
+                  );
+                }
+              }
+              ctx.restore();
+            }
+
+            if (bestIdx !== state.activeIndex) {
+              state.activeIndex = bestIdx;
+            }
+          }
+
+          resize();
+
+          return {
+            type: '2d-fallback',
+            resize: resize,
+            rebuildTheme: rebuildStrip,
+            render: render,
+            getItems: function () { return wordItems; },
+            getOneCycleHeight: function () { return oneCycleHeight; },
+          };
+        }
+
+        try {
+          engine = createWebGLEngine();
+        } catch (err) {
+          engine = createCanvas2DFallbackEngine();
+        }
+
+        // Re-bake crisp GPU textures once Host Grotesk finishes loading from Google Fonts
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(function () {
+            if (engine) engine.rebuildTheme();
+          });
+        }
+
+        /* ---------------------------------------------------------------------
+           7B. GPU SPECTRAL REFRACTION + RIPPLE WAVE ENGINE FOR INTERNAL HEROES
+               (7-BAND PRISMATIC CHROMATIC DISPERSION + CONCENTRIC CAUSTIC WAVES)
+           --------------------------------------------------------------------- */
+        function createSpectralRippleEngine() {
+          const canvas = document.createElement('canvas');
+          canvas.id = 'hero-ripple-canvas';
+
+          const rState = {
+            reveal: 0,
+            targetReveal: 0,
+            revealStart: 0,
+            revealFrom: 0,
+            revealDuration: 1.05,
+            waveTime: 10,
+            waveStrength: 0,
+            waveOriginX: 0.5,
+            waveOriginY: 0.5,
+            pointerX: 0.5,
+            pointerY: 0.5,
+            targetPointerX: 0.5,
+            targetPointerY: 0.5,
+            pointerSpeed: 0,
+            colorHex: '#2B5082',
+            hasTex: false,
+            imageEl: null,
+            active: false,
+          };
+
+          function easeOutExpo(t) {
+            return t >= 1 ? 1 : 1 - Math.pow(2, -9 * t);
+          }
+
+          function easeInOutCubic(t) {
+            return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+          }
+
+          // Try WebGL Three.js TSL-style spectral refraction shader first
+          try {
+            if (!window.THREE) throw new Error('Three.js unavailable');
+
+            const renderer = new THREE.WebGLRenderer({
+              canvas: canvas,
+              antialias: true,
+              alpha: true,
+              premultipliedAlpha: false,
+              powerPreference: 'high-performance',
+            });
+            renderer.setClearColor(0x000000, 0);
+
+            const scene = new THREE.Scene();
+            const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+            // 1x1 dummy texture so sampler2D is always bound validly
+            const dummyTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
+            dummyTex.needsUpdate = true;
+            let activeTex = null;
+
+            const vertexShader = [
+              'varying vec2 vUv;',
+              'void main() {',
+              '  vUv = uv;',
+              '  gl_Position = vec4(position.xy, 0.0, 1.0);',
+              '}',
+            ].join('\n');
+
+            const fragmentShader = [
+              'uniform sampler2D uTex;',
+              'uniform float uHasTex;',
+              'uniform vec3 uColor;',
+              'uniform vec2 uResolution;',
+              'uniform vec2 uTexSize;',
+              'uniform float uTime;',
+              'uniform float uReveal;',
+              'uniform float uWaveTime;',
+              'uniform vec2 uWaveOrigin;',
+              'uniform float uWaveStrength;',
+              'uniform vec2 uPointer;',
+              'uniform float uPointerSpeed;',
+              'varying vec2 vUv;',
+              '',
+              'vec3 sampleHero(vec2 uv) {',
+              '  if (uHasTex < 0.5) {',
+              '    return uColor;',
+              '  }',
+              '  float viewAspect = uResolution.x / max(uResolution.y, 1.0);',
+              '  float texAspect = uTexSize.x / max(uTexSize.y, 1.0);',
+              '  vec2 scale = vec2(1.0);',
+              '  if (viewAspect > texAspect) {',
+              '    scale.y = texAspect / max(viewAspect, 0.001);',
+              '  } else {',
+              '    scale.x = viewAspect / max(texAspect, 0.001);',
+              '  }',
+              '  vec2 coverUv = (uv - 0.5) * scale + 0.5;',
+              '  return texture2D(uTex, clamp(coverUv, 0.001, 0.999)).rgb;',
+              '}',
+              '',
+              'void main() {',
+              '  vec2 aspect = vec2(uResolution.x / max(uResolution.y, 1.0), 1.0);',
+              '  vec2 delta = (vUv - uWaveOrigin) * aspect;',
+              '  float dist = length(delta);',
+              '  vec2 dir = dist > 0.0001 ? delta / dist : vec2(0.0);',
+              '',
+              '  // Expanding radial reveal wavefront',
+              '  float maxDist = length(aspect) * 0.78;',
+              '  float front = uReveal * (maxDist * 1.24);',
+              '  float revealMask = uReveal >= 0.999 ? 1.0 : (1.0 - smoothstep(front - 0.14, front + 0.03, dist));',
+              '',
+              '  // Concentric damped ripple waves radiating from reveal / click origin',
+              '  float waveFront = uWaveTime * 1.18;',
+              '  float bandDist = dist - waveFront;',
+              '  float env1 = exp(-bandDist * bandDist * 17.0);',
+              '  float env2 = 0.52 * exp(-(bandDist + 0.17) * (bandDist + 0.17) * 14.0);',
+              '  float env3 = 0.26 * exp(-(bandDist + 0.34) * (bandDist + 0.34) * 12.0);',
+              '  float env = env1 + env2 + env3;',
+              '  float rippleSlope = cos(dist * 34.0 - uWaveTime * 13.5) * env * uWaveStrength;',
+              '',
+              '  // Subtle interactive pointer liquid-glass micro-ripple',
+              '  vec2 pDelta = (vUv - uPointer) * aspect;',
+              '  float pDist = length(pDelta);',
+              '  vec2 pDir = pDist > 0.0001 ? pDelta / pDist : vec2(0.0);',
+              '  float pEnv = exp(-pDist * pDist * 28.0) * uPointerSpeed;',
+              '  float pWave = sin(pDist * 40.0 - uTime * 9.5) * pEnv;',
+              '',
+              '  vec2 refractVec = dir * (rippleSlope * 0.048 + env * uWaveStrength * 0.020) + pDir * (pWave * 0.026);',
+              '',
+              '  // 7-band spectral chromatic refraction (red -> violet prism dispersion)',
+              '  vec3 spectralSum = vec3(0.0);',
+              '  vec3 weightSum = vec3(0.0);',
+              '  float edgeFade = 1.0 - smoothstep(0.86, 1.0, uReveal);',
+              '  for (int i = 0; i < 7; i++) {',
+              '    float t = float(i) / 6.0;',
+              '    float spread = (t - 0.5) * 2.0;',
+              '    vec2 sUv = vUv + refractVec * (1.0 + spread * 0.72);',
+              '    vec3 w = vec3(',
+              '      smoothstep(0.68, 0.0, t),',
+              '      1.0 - abs(t - 0.5) * 2.0,',
+              '      smoothstep(0.32, 1.0, t)',
+              '    );',
+              '    w = max(w, vec3(0.0));',
+              '    vec3 col = sampleHero(sUv);',
+              '    float sMask = uReveal >= 0.999 ? 1.0 : (1.0 - smoothstep(front - 0.14 + spread * 0.038, front + 0.03 + spread * 0.038, dist));',
+              '    float rimBand = exp(-(dist - (front - 0.04)) * (dist - (front - 0.04)) * 135.0) * edgeFade;',
+              '    spectralSum += (col * sMask + w * rimBand * 0.58) * w;',
+              '    weightSum += w;',
+              '  }',
+              '  vec3 finalCol = spectralSum / max(weightSum, vec3(0.001));',
+              '',
+              '  // Optical glass caustic & iridescent specular sheen along wave crests',
+              '  vec3 N = normalize(vec3(refractVec * 16.0, 1.0));',
+              '  vec3 L = normalize(vec3(0.32, 0.58, 0.84));',
+              '  float spec = pow(max(dot(N, L), 0.0), 20.0);',
+              '  float energy = clamp(uWaveStrength + uPointerSpeed * 0.9, 0.0, 1.5);',
+              '  vec3 prismTint = vec3(',
+              '    0.5 + 0.5 * sin(dist * 26.0 - uWaveTime * 11.0),',
+              '    0.5 + 0.5 * sin(dist * 26.0 - uWaveTime * 11.0 + 2.094),',
+              '    0.5 + 0.5 * sin(dist * 26.0 - uWaveTime * 11.0 + 4.188)',
+              '  );',
+              '  float crestGlow = abs(rippleSlope) * 0.34 + abs(pWave) * 0.28;',
+              '  finalCol += (vec3(0.82) + prismTint * 0.65) * (spec * 0.44 * energy + crestGlow * 0.16);',
+              '',
+              '  // Leading prismatic halo alpha during reveal/retract',
+              '  float halo = exp(-(dist - front) * (dist - front) * 95.0) * edgeFade * 0.72;',
+              '  float alpha = uReveal >= 0.999 ? 1.0 : clamp(revealMask + halo, 0.0, 1.0);',
+              '  if (uReveal <= 0.001 && alpha < 0.01) discard;',
+              '  gl_FragColor = vec4(finalCol, alpha);',
+              '}',
+            ].join('\n');
+
+            const mat = new THREE.ShaderMaterial({
+              uniforms: {
+                uTex: { value: dummyTex },
+                uHasTex: { value: 0.0 },
+                uColor: { value: new THREE.Color('#2B5082') },
+                uResolution: { value: new THREE.Vector2(1280, 800) },
+                uTexSize: { value: new THREE.Vector2(1600, 1000) },
+                uTime: { value: 0 },
+                uReveal: { value: 0 },
+                uWaveTime: { value: 10 },
+                uWaveOrigin: { value: new THREE.Vector2(0.5, 0.5) },
+                uWaveStrength: { value: 0 },
+                uPointer: { value: new THREE.Vector2(0.5, 0.5) },
+                uPointerSpeed: { value: 0 },
+              },
+              vertexShader: vertexShader,
+              fragmentShader: fragmentShader,
+              transparent: true,
+              depthTest: false,
+              depthWrite: false,
+            });
+
+            const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+            scene.add(quad);
+
+            function resize() {
+              const parent = canvas.parentElement;
+              const w = Math.max((parent && parent.clientWidth) || window.innerWidth || 1280, 320);
+              const h = Math.max((parent && parent.clientHeight) || window.innerHeight || 800, 320);
+              const dpr = Math.min(window.devicePixelRatio || 1, 2);
+              renderer.setPixelRatio(dpr);
+              renderer.setSize(w, h, false);
+              mat.uniforms.uResolution.value.set(w, h);
+            }
+
+            function setColor(hex) {
+              rState.colorHex = hex || '#2B5082';
+              mat.uniforms.uColor.value.set(rState.colorHex);
+            }
+
+            function setImage(imgEl) {
+  if (activeTex) {
+    activeTex.dispose();
+    activeTex = null;
+  }
+  if (imgEl && imgEl.complete && imgEl.naturalWidth > 0) {
+    // Check if the browser allows WebGL to read pixels from this image
+    let webglSafe = false;
+    try {
+      const probe = document.createElement('canvas');
+      probe.width = 1;
+      probe.height = 1;
+      const pctx = probe.getContext('2d');
+      pctx.drawImage(imgEl, 0, 0, 1, 1);
+      pctx.getImageData(0, 0, 1, 1);
+      webglSafe = true;
+    } catch (e) {
+      webglSafe = false;
+    }
+
+    if (webglSafe) {
+      canvas.style.display = 'block';
+      const tex = new THREE.Texture(imgEl);
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+      activeTex = tex;
+      mat.uniforms.uTex.value = tex;
+      mat.uniforms.uTexSize.value.set(imgEl.naturalWidth, imgEl.naturalHeight);
+      mat.uniforms.uHasTex.value = 1.0;
+      rState.hasTex = true;
+      rState.imageEl = imgEl;
+    } else {
+      // Local file:// preview: let the real <img> show underneath without turning black
+      canvas.style.display = 'none';
+      rState.hasTex = false;
+      rState.imageEl = imgEl;
+    }
+  } else {
+    canvas.style.display = 'block';
+    mat.uniforms.uTex.value = dummyTex;
+    mat.uniforms.uHasTex.value = 0.0;
+    rState.hasTex = false;
+    rState.imageEl = null;
+  }
+}
+
+            function triggerReveal(nx, ny) {
+              rState.active = true;
+              rState.revealFrom = 0;
+              rState.reveal = 0;
+              rState.targetReveal = 1;
+              rState.revealStart = performance.now();
+              rState.revealDuration = 1.02;
+              rState.waveOriginX = typeof nx === 'number' ? nx : 0.5;
+              rState.waveOriginY = typeof ny === 'number' ? ny : 0.5;
+              rState.waveTime = 0;
+              rState.waveStrength = 1.05;
+            }
+
+            function triggerRetract(nx, ny) {
+              rState.active = true;
+              rState.revealFrom = rState.reveal;
+              rState.targetReveal = 0;
+              rState.revealStart = performance.now();
+              rState.revealDuration = 0.72;
+              rState.waveOriginX = typeof nx === 'number' ? nx : 0.5;
+              rState.waveOriginY = typeof ny === 'number' ? ny : 0.5;
+              rState.waveTime = 0;
+              rState.waveStrength = 0.85;
+            }
+
+            function pulse(nx, ny, strength) {
+              rState.active = true;
+              rState.reveal = 1;
+              rState.targetReveal = 1;
+              rState.waveOriginX = nx;
+              rState.waveOriginY = ny;
+              rState.waveTime = 0;
+              rState.waveStrength = Math.min(1.25, strength || 0.92);
+            }
+
+            function setPointer(nx, ny, speed) {
+              rState.targetPointerX = nx;
+              rState.targetPointerY = ny;
+              rState.pointerSpeed = Math.min(1.0, Math.max(rState.pointerSpeed, speed));
+            }
+
+            function render(dt, elapsedSec) {
+              if (!rState.active) return;
+
+              // Advance radial reveal / retract curve
+              if (rState.reveal !== rState.targetReveal) {
+                const p = Math.min(1, (performance.now() - rState.revealStart) / (rState.revealDuration * 1000));
+                const eased = rState.targetReveal > rState.revealFrom ? easeOutExpo(p) : easeInOutCubic(p);
+                rState.reveal = rState.revealFrom + (rState.targetReveal - rState.revealFrom) * eased;
+                if (p >= 1) rState.reveal = rState.targetReveal;
+              }
+
+              // Advance concentric ripple wave & decay smoothly to razor-sharp rest
+              if (rState.waveStrength > 0.001) {
+                rState.waveTime += dt;
+                rState.waveStrength *= Math.exp(-2.15 * dt);
+                if (rState.waveStrength < 0.0015) rState.waveStrength = 0;
+              }
+
+              // Smooth interactive pointer liquid trail
+              const pAlpha = 1 - Math.exp(-10 * dt);
+              rState.pointerX += (rState.targetPointerX - rState.pointerX) * pAlpha;
+              rState.pointerY += (rState.targetPointerY - rState.pointerY) * pAlpha;
+              rState.pointerSpeed *= Math.exp(-4.5 * dt);
+              if (rState.pointerSpeed < 0.001) rState.pointerSpeed = 0;
+
+              mat.uniforms.uTime.value = elapsedSec;
+              mat.uniforms.uReveal.value = rState.reveal;
+              mat.uniforms.uWaveTime.value = rState.waveTime;
+              mat.uniforms.uWaveOrigin.value.set(rState.waveOriginX, rState.waveOriginY);
+              mat.uniforms.uWaveStrength.value = rState.waveStrength;
+              mat.uniforms.uPointer.value.set(rState.pointerX, rState.pointerY);
+              mat.uniforms.uPointerSpeed.value = rState.pointerSpeed;
+
+              renderer.render(scene, camera);
+            }
+
+            return {
+              canvas: canvas,
+              resize: resize,
+              setColor: setColor,
+              setImage: setImage,
+              triggerReveal: triggerReveal,
+              triggerRetract: triggerRetract,
+              pulse: pulse,
+              setPointer: setPointer,
+              render: render,
+            };
+          } catch (err) {
+            // Clean Canvas 2D fallback if WebGL is unavailable
+            const ctx = canvas.getContext('2d');
+            return {
+              canvas: canvas,
+              resize: function () {
+                const parent = canvas.parentElement;
+                canvas.width = Math.max((parent && parent.clientWidth) || window.innerWidth || 1280, 320);
+                canvas.height = Math.max((parent && parent.clientHeight) || window.innerHeight || 800, 320);
+              },
+              setColor: function (hex) { rState.colorHex = hex || '#2B5082'; },
+              setImage: function (imgEl) { rState.imageEl = imgEl || null; },
+              triggerReveal: function () { rState.reveal = 1; rState.active = true; },
+              triggerRetract: function () { rState.reveal = 0; rState.active = false; },
+              pulse: function () {},
+              setPointer: function () {},
+              render: function () {
+                if (!ctx || !rState.active) return;
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = rState.colorHex;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                if (rState.imageEl && rState.imageEl.complete && rState.imageEl.naturalWidth > 0) {
+                  ctx.drawImage(rState.imageEl, 0, 0, canvas.width, canvas.height);
+                }
+              },
+            };
+          }
+        }
+
+        const heroRipple = createSpectralRippleEngine();
+
+        /* ---------------------------------------------------------------------
+           8. VERTICAL HIT-TESTING & SMOOTH TERM NAVIGATION HELPERS
+           --------------------------------------------------------------------- */
+        let lastPickedItem = null;
+
+        function pickTermAt(clientX, clientY) {
+          lastPickedItem = null;
+          if (!engine) return -1;
+          const vw = Math.max(window.innerWidth || 1280, 320);
+          const vh = Math.max(window.innerHeight || 800, 320);
+          const lp = getLensParams(vw, vh);
+          const items = engine.getItems();
+
+          for (let i = 0; i < items.length; i++) {
+            const it = items[i];
+            const dy = it.screenY - lp.cy;
+            const far = Math.min(Math.abs(dy) / Math.max(lp.reach, 1), 1.0);
+            const k = far < 1 ? state.lensPower * Math.pow(1 - far * far, 2) : 0;
+            const visualY = lp.cy + dy * (1 + k);
+            const halfW = it.width * (1 + k * 0.85) * 0.52;
+            const halfH = it.height * (1 + k * 0.65) * 0.34;
+            if (
+              Math.abs(clientX - vw * 0.5) <= halfW &&
+              Math.abs(clientY - visualY) <= halfH
+            ) {
+              lastPickedItem = it;
+              return it.termIdx;
+            }
+          }
+          return -1;
+        }
+
+        /**
+         * Computes the exact lens-magnified center and font size of a home-page word
+         * so the shared DOM title launches or lands with sub-pixel continuity.
+         */
+        function getTermVisualMetrics(termIdx, preferItem) {
+          const vw = Math.max(window.innerWidth || 1280, 320);
+          const vh = Math.max(window.innerHeight || 800, 320);
+          const lp = getLensParams(vw, vh);
+          const metrics = computeTypeMetrics(vw, vh);
+
+          let chosen = preferItem || null;
+          if (!chosen && engine) {
+            const items = engine.getItems();
+            let bestDist = Infinity;
+            for (let i = 0; i < items.length; i++) {
+              if (items[i].termIdx !== termIdx) continue;
+              const d = Math.abs(items[i].screenY - lp.cy);
+              if (d < bestDist) {
+                bestDist = d;
+                chosen = items[i];
+              }
+            }
+          }
+
+          const rawY = chosen ? chosen.screenY : lp.cy;
+          const dx = vw * 0.5 - lp.cx;
+          const dy = rawY - lp.cy;
+          const far = Math.min(Math.hypot(dx, dy) / Math.max(lp.reach, 1), 1.0);
+          const k = far < 1 ? state.lensPower * Math.pow(1 - far * far, 2) : 0;
+          const visualX = lp.cx + dx * (1 + k);
+          const visualY = lp.cy + dy * (1 + k) + (chosen ? chosen.height * 0.02 * (1 + k) : 0);
+          const visualFontSize = metrics.fontSize * (1 + k * 0.94);
+
+          return {
+            item: chosen,
+            centerX: visualX,
+            centerY: visualY,
+            fontSize: visualFontSize,
+          };
+        }
+
+        function scrollToTermIndex(idx, immediate) {
+          if (!engine) return;
+          const items = engine.getItems();
+          const vh = Math.max(window.innerHeight || 800, 320);
+          const centerY = vh * 0.5;
+          let bestDelta = Infinity;
+          for (let i = 0; i < items.length; i++) {
+            if (items[i].termIdx !== idx) continue;
+            const delta = items[i].screenY - centerY;
+            if (Math.abs(delta) < Math.abs(bestDelta)) {
+              bestDelta = delta;
+            }
+          }
+          if (isFinite(bestDelta)) {
+            state.velocity = 0;
+            state.targetY = state.currentY + bestDelta;
+            if (immediate) {
+              state.currentY = state.targetY;
+            }
+            state.lastInteractTime = performance.now();
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           9. FULL-SCREEN INTERNAL CHAPTER PAGES (OCTAVIO LONGATTI DESIGN)
+              & OPTICS / THEME UI CONTROLS
+           --------------------------------------------------------------------- */
+        function stopChapterCleanups() {
+          if (state.chapterCleanups && state.chapterCleanups.length) {
+            state.chapterCleanups.forEach(function (fn) {
+              try { fn(); } catch (err) { /* ignore cleanup error */ }
+            });
+            state.chapterCleanups = [];
+          }
+        }
+
+        function buildInfoMarkup() {
+          const timeline = [
+            ['Amazon Devices', 'Senior Brand Designer & Design Lead (Alexa+ & 1P Storefront)', '2023—Present'],
+            ['Rivian', 'Associate Creative Director (Digital Flagship & Pre-Order)', '2021—2023'],
+            ['BASIC® (Google Hardware)', 'Design Lead (Pixel Buds, Stadia, Google Store)', '2019—2021'],
+            ['Vertic', 'Senior Art Director', '2018—2019'],
+            ['AKQA', 'Senior Designer', '2016—2018'],
+            ['Ogilvy', 'Art Director', '2009—2016'],
+          ];
+
+          return (
+            '<div class="ed-chapter-body">' +
+              '<div class="w-full mx-auto px-[18%]">' +
+                /* 1. EDITORIAL TYPOGRAPHIC HEADER (NO HERO IMAGE) */
+                '<section class="pt-36 sm:pt-44 pb-16 sm:pb-24 border-b border-hairline">' +
+                  '<h1 class="ed-hero-title" style="color: #0C0C0E;">Info</h1>' +
+                '</section>' +
+
+                /* 2. 1:1 IMAGE (LEFT-ALIGNED) + MANIFESTO & PRACTICE OVERVIEW */
+                '<section class="py-24 sm:py-36 border-b border-hairline ed-reveal">' +
+                  '<div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">' +
+                    '<div class="lg:col-span-4">' +
+                      '<div class="ed-plate-frame aspect-square">' +
+                        '<img src="./images/portrait.jpg" alt="Octavio Longatti portrait" class="w-full h-full object-cover object-center block" onerror="this.style.display=\'none\'" />' +
+                      '</div>' +
+                    '</div>' +
+                    '<div class="lg:col-span-8 space-y-8">' +
+                      '<p class="ed-manifesto">Octavio Longatti is a Brazilian Art Director, Senior Brand Designer, and Design Lead based in the San Francisco Bay Area.</p>' +
+                      '<p class="type-body text-muted max-w-xl">With ~17 years of experience across flagship hardware launches, 1P e-commerce ecosystems, and motion-first brand systems, the practice bridges editorial restraint with interactive craft.</p>' +
+                    '</div>' +
+                  '</div>' +
+                '</section>' +
+
+                /* 3. EXPERIENCE TIMELINE */
+                '<section class="py-24 sm:py-36 border-b border-hairline ed-reveal">' +
+                  '<div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end mb-14">' +
+                    '<div class="sm:col-span-4">' +
+                      '<h2 class="type-h2 text-[#0C0C0E]">Experience</h2>' +
+                    '</div>' +
+                    '<div class="sm:col-span-6">' +
+                      '<p class="type-body text-muted">Selected leadership and design roles across global technology brands and independent studios.</p>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="border-t border-hairline divide-y divide-black/10">' +
+                    timeline.map(function (row) {
+                      return (
+                        '<div class="py-6 grid grid-cols-1 sm:grid-cols-12 gap-3 items-baseline">' +
+                          '<div class="sm:col-span-4 text-base font-medium tracking-[-0.02em] text-[#0C0C0E]">' + row[0] + '</div>' +
+                          '<div class="sm:col-span-6 type-body text-muted">' + row[1] + '</div>' +
+                          '<div class="sm:col-span-2 sm:text-right mono-label text-muted">' + row[2] + '</div>' +
+                        '</div>'
+                      );
+                    }).join('') +
+                  '</div>' +
+                '</section>' +
+
+                /* 4. RECOGNITION & CONTACT */
+                '<section class="py-24 sm:py-32 ed-reveal">' +
+                  '<div class="grid grid-cols-1 sm:grid-cols-12 gap-y-12 sm:gap-x-3 items-start">' +
+                    '<div class="sm:col-span-4 space-y-6">' +
+                      '<h2 class="type-h2 text-[#0C0C0E]">Recognition</h2>' +
+                      '<div class="space-y-3 type-body text-muted">' +
+                        '<div>Awwwards — Site of the Day (×3)</div>' +
+                        '<div>Webby Awards — Winner</div>' +
+                        '<div>The One Show — Shortlist</div>' +
+                        '<div>W³ Awards — Best in Show</div>' +
+                      '</div>' +
+                    '</div>' +
+                    '<div class="sm:col-span-6 space-y-6">' +
+                      '<h2 class="type-h2 text-[#0C0C0E]">Contact</h2>' +
+                      '<p class="type-body text-muted">Available for select advisory, creative direction, and speaking inquiries.</p>' +
+                      '<div class="pt-2 flex flex-wrap items-center gap-6">' +
+                        '<button id="info-copy-email" type="button" class="px-5 py-2.5 rounded-full bg-[#0C0C0E] text-[#F3F2EE] text-sm tracking-[-0.01em] hover:opacity-80 transition-opacity cursor-pointer">hello@octaviolongatti.com</button>' +
+                        '<a href="https://linkedin.com" target="_blank" rel="noopener noreferrer" class="text-sm tracking-[-0.01em] text-[#0C0C0E] hover:opacity-60 transition-opacity">LinkedIn ↗</a>' +
+                      '</div>' +
+                    '</div>' +
+                  '</div>' +
+                '</section>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+
+        function wireInfoInteractions() {
+          function onInfoScroll() {
+            const st = el.chapterOverlay.scrollTop || 0;
+            const maxScroll = Math.max(el.chapterOverlay.scrollHeight - el.chapterOverlay.clientHeight, 1);
+            const pct = Math.max(0, Math.min(100, (st / maxScroll) * 100));
+            el.siteHeader.classList.toggle('is-scrolled', st > 24);
+            if (el.scrollBar) el.scrollBar.style.width = pct.toFixed(2) + '%';
+          }
+
+          el.chapterOverlay.addEventListener('scroll', onInfoScroll, { passive: true });
+          state.chapterCleanups.push(function () {
+            el.chapterOverlay.removeEventListener('scroll', onInfoScroll);
+          });
+
+          const revealNodes = Array.from(el.chapterOverlay.querySelectorAll('.ed-reveal'));
+          if ('IntersectionObserver' in window) {
+            const io = new IntersectionObserver(
+              function (entries) {
+                entries.forEach(function (entry) {
+                  if (entry.isIntersecting) {
+                    entry.target.classList.add('is-in');
+                    io.unobserve(entry.target);
+                  }
+                });
+              },
+              { root: el.chapterOverlay, threshold: 0.08, rootMargin: '0px 0px -40px 0px' }
+            );
+            revealNodes.forEach(function (n) { io.observe(n); });
+            state.chapterCleanups.push(function () { io.disconnect(); });
+          } else {
+            revealNodes.forEach(function (n) { n.classList.add('is-in'); });
+          }
+
+          const copyBtn = document.getElementById('info-copy-email');
+          if (copyBtn) {
+            copyBtn.addEventListener('click', function () {
+              try {
+                const ta = document.createElement('textarea');
+                ta.value = 'hello@octaviolongatti.com';
+                ta.setAttribute('readonly', '');
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+                copyBtn.textContent = 'Copied — hello@octaviolongatti.com';
+                setTimeout(function () {
+                  if (copyBtn) copyBtn.textContent = 'hello@octaviolongatti.com';
+                }, 2200);
+              } catch (err) { /* ignore clipboard fallback errors */ }
+            });
+          }
+        }
+
+        /* ---------------------------------------------------------------------
+           9B. PERMANENT HERO IMAGE PERSISTENCE (INDEXEDDB)
+               Remembers dropped/loaded custom hero images across page reloads
+           --------------------------------------------------------------------- */
+        const HeroImageStore = (function () {
+          const DB_NAME = 'FoundationsHeroImagesDB';
+          const STORE_NAME = 'heroImages';
+          let dbPromise = null;
+
+          function openDb() {
+            if (dbPromise) return dbPromise;
+            dbPromise = new Promise(function (resolve, reject) {
+              if (!window.indexedDB) {
+                reject(new Error('IndexedDB unavailable'));
+                return;
+              }
+              const req = window.indexedDB.open(DB_NAME, 1);
+              req.onupgradeneeded = function (e) {
+                const db = e.target.result;
+                if (!db.objectStoreNames.contains(STORE_NAME)) {
+                  db.createObjectStore(STORE_NAME);
+                }
+              };
+              req.onsuccess = function () { resolve(req.result); };
+              req.onerror = function () { reject(req.error); };
+            });
+            return dbPromise;
+          }
+
+          return {
+            save: function (termId, blob) {
+              return openDb().then(function (db) {
+                return new Promise(function (resolve, reject) {
+                  const tx = db.transaction(STORE_NAME, 'readwrite');
+                  tx.objectStore(STORE_NAME).put(blob, termId);
+                  tx.oncomplete = function () { resolve(); };
+                  tx.onerror = function () { reject(tx.error); };
+                });
+              }).catch(function () { /* ignore storage quota errors */ });
+            },
+            loadAll: function () {
+              return openDb().then(function (db) {
+                return new Promise(function (resolve) {
+                  const tx = db.transaction(STORE_NAME, 'readonly');
+                  const store = tx.objectStore(STORE_NAME);
+                  const req = store.openCursor();
+                  const results = {};
+                  req.onsuccess = function (e) {
+                    const cursor = e.target.result;
+                    if (cursor) {
+                      results[cursor.key] = cursor.value;
+                      cursor.continue();
+                    } else {
+                      resolve(results);
+                    }
+                  };
+                  req.onerror = function () { resolve({}); };
+                });
+              }).catch(function () { return {}; });
+            },
+          };
+        })();
+
+        const customHeroUrls = {};
+
+        function getTermHeroSrc(term) {
+          if (!term) return '';
+          return customHeroUrls[term.id] || term.heroImage || '';
+        }
+
+        // Hydrate any permanently saved hero images from IndexedDB on startup
+        HeroImageStore.loadAll().then(function (saved) {
+          Object.keys(saved).forEach(function (termId) {
+            const blob = saved[termId];
+            if (blob) {
+              try {
+                customHeroUrls[termId] = URL.createObjectURL(blob);
+              } catch (err) { /* ignore invalid blob */ }
+            }
+          });
+        });
+
+        /* ---------------------------------------------------------------------
+           10. INTERNAL CHAPTER & INFO PAGE NAVIGATION + SHARED-TITLE MORPH
+           --------------------------------------------------------------------- */
+        function openInfoPage() {
+          if (state.isTransitioning) return;
+          stopChapterCleanups();
+
+          state.chapterOpen = true;
+          state.openChapterId = 'info';
+          state.velocity = 0;
+          state.targetSiblingOpacity = 0;
+
+          el.siteHeader.classList.remove('in-chapter', 'is-scrolled');
+          el.siteHeader.classList.add('in-info');
+          if (el.scrollBar) el.scrollBar.style.width = '0%';
+
+          el.chapterOverlay.classList.remove('is-revealing');
+          el.chapterOverlay.innerHTML = buildInfoMarkup();
+          el.chapterOverlay.scrollTop = 0;
+          el.chapterOverlay.classList.add('is-mounted');
+          el.chapterOverlay.setAttribute('aria-hidden', 'false');
+
+          requestAnimationFrame(function () {
+            el.chapterOverlay.classList.add('is-visible');
+          });
+
+          wireInfoInteractions();
+        }
+
+        function buildChapterMarkup(termIdx) {
+          const term = TERMS[termIdx] || TERMS[0];
+          const nextIdx = (termIdx + 1) % TERMS.length;
+          const nextTerm = TERMS[nextIdx];
+          const plateBg = term.color;
+          const heroSrc = getTermHeroSrc(term);
+
+          function renderPlate(plateIdx, aspectClass) {
+  const src = (term.plates && term.plates[plateIdx]) ? term.plates[plateIdx] : '';
+  const isVideo = /\.(mp4|webm|mov)(\?.*)?$/i.test(src);
+  const mediaHtml = !src
+    ? ''
+    : isVideo
+      ? '<video src="' + src + '" autoplay muted loop playsinline preload="metadata" class="w-full h-full object-cover object-center block" onerror="this.style.display=\'none\'"></video>'
+      : '<img src="' + src + '" alt="' + term.label + ' study ' + (plateIdx + 1) + '" class="w-full h-full object-cover object-center block" onerror="this.style.display=\'none\'" />';
+
+  return (
+    '<div class="ed-plate-btn">' +
+      '<div class="ed-plate-frame ' + aspectClass + '" style="background-color: ' + plateBg + ';">' +
+        mediaHtml +
+      '</div>' +
+    '</div>'
+  );
+}
+
+
+          // Six distinct asymmetric editorial grid layouts (one per discipline, same style & 7 plates)
+          function buildSpreadGrid(sectionId) {
+            if (sectionId === 'typography') {
+              // 02. Typography — Mirrored vertical-lead cadence with inset panoramic feature
+              return (
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mb-24 sm:mb-28">' +
+                  '<div class="lg:col-span-4 lg:mt-24 ed-reveal">' +
+                    renderPlate(0, 'aspect-[4/5]') +
+                  '</div>' +
+                  '<div class="lg:col-span-7 lg:col-start-6 ed-reveal">' +
+                    renderPlate(1, 'aspect-[16/10]') +
+                    '<p class="type-body text-muted max-w-md mt-24 sm:mt-28">' + term.spreadCopy + '</p>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 ed-reveal">' +
+                  '<div class="lg:col-span-10 lg:col-start-2">' +
+                    renderPlate(2, 'aspect-[21/9]') +
+                    '<div class="my-24 sm:my-32 max-w-md">' +
+                      '<p class="type-body text-muted">' + term.spreadCopy + '</p>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mb-20 sm:mb-28">' +
+                  '<div class="lg:col-span-6 ed-reveal">' +
+                    renderPlate(3, 'aspect-[4/5]') +
+                  '</div>' +
+                  '<div class="lg:col-span-4 lg:col-start-9 lg:mt-32 ed-reveal">' +
+                    renderPlate(4, 'aspect-square') +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start">' +
+                  '<div class="lg:col-span-7 lg:mt-20 ed-reveal">' +
+                    renderPlate(5, 'aspect-[16/10]') +
+                  '</div>' +
+                  '<div class="lg:col-span-4 lg:col-start-9 ed-reveal">' +
+                    '<p class="type-body text-muted max-w-md mb-24 sm:mb-28">' + term.spreadCopy + '</p>' +
+                    renderPlate(6, 'aspect-[3/4]') +
+                  '</div>' +
+                '</div>'
+              );
+            }
+
+            if (sectionId === 'color') {
+              // 03. Color — Full-width panoramic opener followed by staggered tonal pairs
+              return (
+                '<div class="ed-reveal">' +
+                  renderPlate(0, 'aspect-[21/9]') +
+                  '<div class="my-24 sm:my-32 max-w-md mx-auto">' +
+                    '<p class="type-body text-muted">' + term.spreadCopy + '</p>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mb-24 sm:mb-28">' +
+                  '<div class="lg:col-span-5 ed-reveal">' +
+                    renderPlate(1, 'aspect-[4/5]') +
+                    '<p class="type-body text-muted max-w-md mt-24 sm:mt-28">' + term.spreadCopy + '</p>' +
+                  '</div>' +
+                  '<div class="lg:col-span-6 lg:col-start-7 lg:mt-24 ed-reveal">' +
+                    renderPlate(2, 'aspect-[16/10]') +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-center mb-20 sm:mb-28">' +
+                  '<div class="lg:col-span-4 lg:col-start-2 lg:mt-20 ed-reveal">' +
+                    renderPlate(3, 'aspect-[3/4]') +
+                  '</div>' +
+                  '<div class="lg:col-span-5 lg:col-start-8 ed-reveal">' +
+                    renderPlate(4, 'aspect-square') +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start">' +
+                  '<div class="lg:col-span-4 ed-reveal">' +
+                    '<p class="type-body text-muted max-w-md mb-24 sm:mb-28">' + term.spreadCopy + '</p>' +
+                    renderPlate(5, 'aspect-[4/5]') +
+                  '</div>' +
+                  '<div class="lg:col-span-7 lg:col-start-6 lg:mt-24 ed-reveal">' +
+                    renderPlate(6, 'aspect-[16/10]') +
+                  '</div>' +
+                '</div>'
+              );
+            }
+
+            if (sectionId === 'art-direction') {
+              // 04. Art Direction — Square-lead diptych, right-anchored cinema frame & vertical counterpoint
+              return (
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mb-24 sm:mb-28">' +
+                  '<div class="lg:col-span-5 ed-reveal">' +
+                    renderPlate(0, 'aspect-square') +
+                    '<p class="type-body text-muted max-w-md mt-24 sm:mt-28">' + term.spreadCopy + '</p>' +
+                  '</div>' +
+                  '<div class="lg:col-span-6 lg:col-start-7 lg:mt-20 ed-reveal">' +
+                    renderPlate(1, 'aspect-[4/5]') +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 ed-reveal">' +
+                  '<div class="lg:col-span-10 lg:col-start-3">' +
+                    renderPlate(2, 'aspect-[21/9]') +
+                    '<div class="my-24 sm:my-32 max-w-md mx-auto">' +
+                      '<p class="type-body text-muted">' + term.spreadCopy + '</p>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mb-20 sm:mb-28">' +
+                  '<div class="lg:col-span-4 lg:mt-24 ed-reveal">' +
+                    renderPlate(3, 'aspect-[3/4]') +
+                  '</div>' +
+                  '<div class="lg:col-span-7 lg:col-start-6 ed-reveal">' +
+                    renderPlate(4, 'aspect-[16/10]') +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start">' +
+                  '<div class="lg:col-span-5 ed-reveal">' +
+                    '<p class="type-body text-muted max-w-md mb-24 sm:mb-28">' + term.spreadCopy + '</p>' +
+                    renderPlate(5, 'aspect-[4/5]') +
+                  '</div>' +
+                  '<div class="lg:col-span-6 lg:col-start-7 lg:mt-32 ed-reveal">' +
+                    renderPlate(6, 'aspect-[16/10]') +
+                  '</div>' +
+                '</div>'
+              );
+            }
+
+            if (sectionId === 'motion') {
+              // 05. Motion — Centered widescreen lead, diagonal cascade & floating closing study
+              return (
+                '<div class="grid grid-cols-1 lg:grid-cols-12 ed-reveal">' +
+                  '<div class="lg:col-span-8 lg:col-start-3">' +
+                    renderPlate(0, 'aspect-[16/10]') +
+                    '<div class="my-24 sm:my-32 max-w-md mx-auto">' +
+                      '<p class="type-body text-muted">' + term.spreadCopy + '</p>' +
+                    '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mb-24 sm:mb-28">' +
+                  '<div class="lg:col-span-4 ed-reveal">' +
+                    renderPlate(1, 'aspect-[3/4]') +
+                  '</div>' +
+                  '<div class="lg:col-span-5 lg:col-start-7 lg:mt-28 ed-reveal">' +
+                    renderPlate(2, 'aspect-square') +
+                    '<p class="type-body text-muted max-w-md mt-24 sm:mt-28">' + term.spreadCopy + '</p>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="mb-24 sm:mb-32 ed-reveal">' +
+                  renderPlate(3, 'aspect-[21/9]') +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mb-24 sm:mb-28">' +
+                  '<div class="lg:col-span-6 lg:mt-20 ed-reveal">' +
+                    '<p class="type-body text-muted max-w-md mb-24 sm:mb-28">' + term.spreadCopy + '</p>' +
+                    renderPlate(4, 'aspect-[16/10]') +
+                  '</div>' +
+                  '<div class="lg:col-span-5 lg:col-start-8 ed-reveal">' +
+                    renderPlate(5, 'aspect-[4/5]') +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 ed-reveal">' +
+                  '<div class="lg:col-span-6 lg:col-start-4">' +
+                    renderPlate(6, 'aspect-[16/10]') +
+                  '</div>' +
+                '</div>'
+              );
+            }
+
+            if (sectionId === 'prototype') {
+              // 06. Prototype — Dual-rail offset opening, mid-page horizon & reversed closing pair
+              return (
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mb-24 sm:mb-28">' +
+                  '<div class="lg:col-span-4 ed-reveal">' +
+                    renderPlate(0, 'aspect-[3/4]') +
+                    '<p class="type-body text-muted max-w-md mt-24 sm:mt-28">' + term.spreadCopy + '</p>' +
+                  '</div>' +
+                  '<div class="lg:col-span-7 lg:col-start-6 lg:mt-16 ed-reveal">' +
+                    renderPlate(1, 'aspect-[16/10]') +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mb-24 sm:mb-28">' +
+                  '<div class="lg:col-span-6 ed-reveal">' +
+                    renderPlate(2, 'aspect-square') +
+                  '</div>' +
+                  '<div class="lg:col-span-4 lg:col-start-9 lg:mt-32 ed-reveal">' +
+                    renderPlate(3, 'aspect-[4/5]') +
+                  '</div>' +
+                '</div>' +
+                '<div class="ed-reveal">' +
+                  renderPlate(4, 'aspect-[21/9]') +
+                  '<div class="my-24 sm:my-32 max-w-md mx-auto">' +
+                    '<p class="type-body text-muted">' + term.spreadCopy + '</p>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start">' +
+                  '<div class="lg:col-span-7 lg:mt-20 ed-reveal">' +
+                    renderPlate(5, 'aspect-[16/10]') +
+                  '</div>' +
+                  '<div class="lg:col-span-4 lg:col-start-9 ed-reveal">' +
+                    '<p class="type-body text-muted max-w-md mb-24 sm:mb-28">' + term.spreadCopy + '</p>' +
+                    renderPlate(6, 'aspect-[4/5]') +
+                  '</div>' +
+                '</div>'
+              );
+            }
+
+            // 01. Design (default) — Original asymmetric architectural cadence
+            return (
+              '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mb-24 sm:mb-28">' +
+                '<div class="lg:col-span-7 ed-reveal">' +
+                  renderPlate(0, 'aspect-[16/10]') +
+                  '<p class="type-body text-muted max-w-md mt-24 sm:mt-28">' + term.spreadCopy + '</p>' +
+                '</div>' +
+                '<div class="lg:col-span-4 lg:col-start-9 lg:mt-28 ed-reveal">' +
+                  renderPlate(1, 'aspect-[4/5]') +
+                '</div>' +
+              '</div>' +
+              '<div class="ed-reveal">' +
+                renderPlate(2, 'aspect-[21/9]') +
+                '<div class="my-24 sm:my-32 max-w-md mx-auto">' +
+                  '<p class="type-body text-muted">' + term.spreadCopy + '</p>' +
+                '</div>' +
+              '</div>' +
+              '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-center mb-12 sm:mb-16">' +
+                '<div class="lg:col-span-5 lg:col-start-2 ed-reveal">' +
+                  renderPlate(3, 'aspect-square') +
+                '</div>' +
+                '<div class="lg:col-span-5 lg:col-start-8 lg:mt-20 ed-reveal">' +
+                  renderPlate(4, 'aspect-[4/5]') +
+                '</div>' +
+              '</div>' +
+              '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start">' +
+                '<div class="lg:col-span-4 ed-reveal">' +
+                  '<p class="type-body text-muted max-w-md mb-24 sm:mb-28">' + term.spreadCopy + '</p>' +
+                  renderPlate(5, 'aspect-[3/4]') +
+                '</div>' +
+                '<div class="lg:col-span-7 lg:col-start-6 lg:mt-28 ed-reveal">' +
+                  renderPlate(6, 'aspect-[16/10]') +
+                '</div>' +
+              '</div>'
+            );
+          }
+
+          return (
+            /* 1. FULL-VIEWPORT HERO WITH CENTERED TITLE OVER IMAGE & GPU SPECTRAL RIPPLE */
+            '<section class="ed-hero" id="ed-hero-section">' +
+              '<div class="ed-hero-media" id="ed-hero-parallax" style="background-color: ' + plateBg + ';">' +
+                (heroSrc
+                  ? '<img id="ed-hero-img" src="' + heroSrc + '" alt="' + term.label + '" class="w-full h-full object-cover object-center block" onerror="this.style.display=\'none\'" />'
+                  : '') +
+              '</div>' +
+              '<div class="relative z-10 w-full px-6 text-center pointer-events-none">' +
+                '<h1 class="ed-hero-title" id="ed-hero-title">' + term.label + '</h1>' +
+              '</div>' +
+            '</section>' +
+
+            '<div class="ed-chapter-body">' +
+              /* 2. SPACIOUS EDITORIAL MANIFESTO BAND */
+              '<div class="w-full mx-auto px-[18%]">' +
+                '<section class="py-24 sm:py-36 border-b border-hairline ed-reveal">' +
+                  '<div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">' +
+                    '<div class="lg:col-span-8 space-y-8">' +
+                      '<p class="ed-manifesto">' + term.manifesto + '</p>' +
+                      '<p class="type-body text-muted max-w-xl">' + term.note + '</p>' +
+                    '</div>' +
+                  '</div>' +
+                '</section>' +
+
+                /* 3. ASYMMETRIC STAGGERED EXHIBITION SPREAD */
+                '<section class="py-24 sm:py-36 border-b border-hairline">' +
+                  '<div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end mb-16 sm:mb-24 ed-reveal">' +
+                    '<div class="lg:col-span-6 space-y-3">' +
+                      '<h2 class="type-h2 text-[#0C0C0E]">' + term.spreadTitle + '</h2>' +
+                    '</div>' +
+                    '<div class="lg:col-span-5 lg:col-start-8">' +
+                      '<p class="type-body text-muted">' + term.spreadCopy + '</p>' +
+                    '</div>' +
+                  '</div>' +
+                  buildSpreadGrid(term.id) +
+                '</section>' +
+              '</div>' +
+
+              /* 4. MINIMALIST NEXT CHAPTER BAND */
+              '<section class="mt-8">' +
+                '<button type="button" data-jump-chapter="' + nextIdx + '" class="next-chapter-band">' +
+                  '<div class="relative z-10 w-full mx-auto px-[18%]">' +
+                    '<div class="grid grid-cols-1 lg:grid-cols-12 gap-10">' +
+                      '<div class="lg:col-span-10">' +
+                        '<div class="ed-hero-title">' + nextTerm.label + ' <span class="next-chapter-arrow">→</span></div>' +
+                      '</div>' +
+                    '</div>' +
+                  '</div>' +
+                '</button>' +
+              '</section>' +
+            '</div>'
+          );
+        }
+
+        function wireChapterInteractions(termIdx) {
+          const term = TERMS[termIdx] || TERMS[0];
+          const heroSection = document.getElementById('ed-hero-section');
+          const heroParallax = document.getElementById('ed-hero-parallax');
+          const heroImg = document.getElementById('ed-hero-img');
+
+          // Mount GPU spectral ripple canvas inside hero media container
+          if (heroParallax) {
+            heroParallax.appendChild(heroRipple.canvas);
+            heroRipple.resize();
+            heroRipple.setColor(term.color);
+            const preloaded = !customHeroUrls[term.id] ? preloadedHeroes[term.id] : null;
+            if (preloaded && preloaded.complete && preloaded.naturalWidth > 0) {
+              heroRipple.setImage(preloaded);
+            } else if (heroImg && heroImg.complete && heroImg.naturalWidth > 0) {
+              heroRipple.setImage(heroImg);
+            } else {
+              heroRipple.setImage(null);
+              if (heroImg) {
+                heroImg.addEventListener('load', function () {
+                  heroImg.style.display = 'block';
+                  heroRipple.setImage(heroImg);
+                  heroRipple.pulse(0.5, 0.5, 0.85);
+                });
+              }
+            }
+          }
+
+          // Click-to-ripple on the hero image (no hover refraction)
+          if (heroSection) {
+            function onHeroClick(e) {
+              const rect = heroSection.getBoundingClientRect();
+              const nx = (e.clientX - rect.left) / Math.max(rect.width, 1);
+              const ny = 1 - (e.clientY - rect.top) / Math.max(rect.height, 1);
+              heroRipple.pulse(nx, ny, 0.95);
+            }
+            heroSection.addEventListener('click', onHeroClick);
+            state.chapterCleanups.push(function () {
+              heroSection.removeEventListener('click', onHeroClick);
+            });
+          }
+
+          // Scroll progress hairline, frosted header switch & subtle hero parallax
+          function onChapterScroll() {
+            const st = el.chapterOverlay.scrollTop || 0;
+            const maxScroll = Math.max(el.chapterOverlay.scrollHeight - el.chapterOverlay.clientHeight, 1);
+            const pct = Math.max(0, Math.min(100, (st / maxScroll) * 100));
+            el.siteHeader.classList.toggle('is-scrolled', st > 48);
+            if (el.scrollBar) el.scrollBar.style.width = pct.toFixed(2) + '%';
+            if (heroParallax && st < window.innerHeight * 1.3) {
+              heroParallax.style.transform = 'translate3d(0, ' + (st * 0.24).toFixed(1) + 'px, 0)';
+            }
+          }
+          el.chapterOverlay.addEventListener('scroll', onChapterScroll, { passive: true });
+          state.chapterCleanups.push(function () {
+            el.chapterOverlay.removeEventListener('scroll', onChapterScroll);
+          });
+
+          // Scroll-reveal observer
+          const revealNodes = Array.from(el.chapterOverlay.querySelectorAll('.ed-reveal'));
+          if ('IntersectionObserver' in window) {
+            const io = new IntersectionObserver(
+              function (entries) {
+                entries.forEach(function (entry) {
+                  if (entry.isIntersecting) {
+                    entry.target.classList.add('is-in');
+                    io.unobserve(entry.target);
+                  }
+                });
+              },
+              { root: el.chapterOverlay, threshold: 0.08, rootMargin: '0px 0px -40px 0px' }
+            );
+            revealNodes.forEach(function (n) { io.observe(n); });
+            state.chapterCleanups.push(function () { io.disconnect(); });
+          } else {
+            revealNodes.forEach(function (n) { n.classList.add('is-in'); });
+          }
+
+          // Next Chapter band navigation
+          el.chapterOverlay.querySelectorAll('[data-jump-chapter]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              const targetIdx = Number(btn.getAttribute('data-jump-chapter'));
+              openChapter(targetIdx, { fromChapter: true });
+            });
+          });
+        }
+
+        function openChapter(termIdx, opts) {
+          const options = opts || {};
+          const fromChapter = Boolean(options.fromChapter);
+          const preferItem = options.pickedItem || null;
+          if (state.isTransitioning) return;
+
+          const term = TERMS[termIdx] || TERMS[0];
+          stopChapterCleanups();
+
+          state.chapterOpen = true;
+          state.openChapterId = term.id;
+          state.activeIndex = termIdx;
+          state.velocity = 0;
+
+          el.siteHeader.classList.remove('in-info', 'is-scrolled');
+          el.siteHeader.classList.add('in-chapter');
+          if (el.scrollBar) el.scrollBar.style.width = '0%';
+
+          // Mount chapter content with the internal hero title starting at 0% opacity
+          el.chapterOverlay.innerHTML = buildChapterMarkup(termIdx);
+          el.chapterOverlay.scrollTop = 0;
+          el.chapterOverlay.classList.add('is-mounted', 'is-revealing');
+          el.chapterOverlay.setAttribute('aria-hidden', 'false');
+
+          wireChapterInteractions(termIdx);
+
+          const heroTitleEl = document.getElementById('ed-hero-title');
+          if (heroTitleEl) {
+            heroTitleEl.style.transition = 'none';
+            heroTitleEl.style.opacity = '0';
+          }
+
+          el.transitionStage.classList.remove('is-active');
+          el.transitionTitle.style.opacity = '0';
+
+          const vh = Math.max(window.innerHeight || 800, 320);
+
+          if (fromChapter) {
+            el.chapterOverlay.classList.remove('is-revealing');
+            el.chapterOverlay.classList.add('is-visible');
+            heroRipple.triggerReveal(0.5, 0.5);
+            setTimeout(function () {
+              if (heroTitleEl && state.openChapterId === term.id) {
+                heroTitleEl.style.transition = 'opacity 0.55s cubic-bezier(0.19, 1, 0.22, 1)';
+                heroTitleEl.style.opacity = '1';
+              }
+            }, 420);
+            return;
+          }
+
+          // Fade all home carousel titles to 0% opacity during the transition (no flying title)
+          const startMetrics = getTermVisualMetrics(termIdx, preferItem);
+          state.isTransitioning = true;
+          state.transitionHideTermIdx = -1;
+          state.transitionHideItem = null;
+          state.targetSiblingOpacity = 0;
+
+          el.chapterOverlay.classList.add('is-visible');
+
+          // Launch GPU spectral refraction + ripple reveal from the clicked word's vertical position
+          const originNy = 1 - Math.max(0.05, Math.min(0.95, startMetrics.centerY / vh));
+          heroRipple.triggerReveal(0.5, originNy);
+
+          // Fade the internal hero title in from 0% once the reveal transition settles
+          setTimeout(function () {
+            if (heroTitleEl && state.openChapterId === term.id) {
+              heroTitleEl.style.transition = 'opacity 0.55s cubic-bezier(0.19, 1, 0.22, 1)';
+              heroTitleEl.style.opacity = '1';
+            }
+          }, 560);
+
+          setTimeout(function () {
+            el.chapterOverlay.classList.remove('is-revealing');
+            state.isTransitioning = false;
+            state.transitionHideTermIdx = -1;
+            state.transitionHideItem = null;
+          }, 920);
+        }
+
+        function closeChapter() {
+          if (!state.chapterOpen || state.isTransitioning) return;
+
+          // Clean immediate fade-out when returning from Info page or scrolled far down
+          const isInfo = state.openChapterId === 'info';
+          const scrolledDown = (el.chapterOverlay.scrollTop || 0) > 120;
+
+          if (isInfo || scrolledDown) {
+            stopChapterCleanups();
+            state.chapterOpen = false;
+            state.openChapterId = null;
+            state.targetSiblingOpacity = 1;
+            state.lastInteractTime = performance.now();
+
+            el.siteHeader.classList.remove('in-chapter', 'in-info', 'is-scrolled');
+            if (el.scrollBar) el.scrollBar.style.width = '0%';
+            el.chapterOverlay.classList.remove('is-visible', 'is-revealing');
+            el.chapterOverlay.setAttribute('aria-hidden', 'true');
+
+            setTimeout(function () {
+              if (!state.chapterOpen) {
+                el.chapterOverlay.classList.remove('is-mounted');
+                el.chapterOverlay.innerHTML = '';
+              }
+            }, 430);
+            return;
+          }
+
+          // Fade internal title to 0% opacity during retract, then fade home titles back in
+          const termIdx = Math.max(0, TERMS.findIndex(function (t) { return t.id === state.openChapterId; }));
+          const heroTitleEl = document.getElementById('ed-hero-title');
+
+          scrollToTermIndex(termIdx, true);
+
+          state.isTransitioning = true;
+          state.transitionHideTermIdx = -1;
+          state.transitionHideItem = null;
+          state.stageSiblingOpacity = 0;
+          state.targetSiblingOpacity = 0;
+          if (engine) engine.render();
+
+          el.transitionStage.classList.remove('is-active');
+          el.transitionTitle.style.opacity = '0';
+
+          if (heroTitleEl) {
+            heroTitleEl.style.transition = 'opacity 0.26s cubic-bezier(0.19, 1, 0.22, 1)';
+            heroTitleEl.style.opacity = '0';
+          }
+
+          el.chapterOverlay.classList.add('is-revealing');
+          el.siteHeader.classList.remove('in-chapter', 'in-info', 'is-scrolled');
+          if (el.scrollBar) el.scrollBar.style.width = '0%';
+
+          heroRipple.triggerRetract(0.5, 0.5);
+
+          setTimeout(function () {
+            if (state.isTransitioning) {
+              state.targetSiblingOpacity = 1;
+            }
+          }, 420);
+
+          setTimeout(function () {
+            stopChapterCleanups();
+            state.chapterOpen = false;
+            state.openChapterId = null;
+            state.isTransitioning = false;
+            state.transitionHideTermIdx = -1;
+            state.transitionHideItem = null;
+            state.targetSiblingOpacity = 1;
+            state.lastInteractTime = performance.now();
+
+            el.chapterOverlay.classList.remove('is-visible', 'is-revealing', 'is-mounted');
+            el.chapterOverlay.setAttribute('aria-hidden', 'true');
+            el.chapterOverlay.innerHTML = '';
+          }, 780);
+        }
+
+        /* ---------------------------------------------------------------------
+           11. HEADER, POINTER, WHEEL & KEYBOARD INTERACTIONS
+           --------------------------------------------------------------------- */
+        if (el.homeBtn) {
+          el.homeBtn.addEventListener('click', function () {
+            if (state.chapterOpen) {
+              closeChapter();
+            } else {
+              scrollToTermIndex(0, false);
+            }
+          });
+        }
+
+        if (el.infoBtn) {
+          el.infoBtn.addEventListener('click', function () {
+            openInfoPage();
+          });
+        }
+
+        window.addEventListener('resize', function () {
+          if (engine) engine.resize();
+          if (state.chapterOpen && state.openChapterId !== 'info') {
+            heroRipple.resize();
+          }
+        });
+
+        el.stage.addEventListener('pointerdown', function (e) {
+          if (state.chapterOpen || state.isTransitioning) return;
+          state.isDragging = true;
+          state.dragStartY = e.clientY;
+          state.dragLastY = e.clientY;
+          state.dragDistance = 0;
+          state.velocity = 0;
+          state.lastInteractTime = performance.now();
+          el.stage.classList.add('is-dragging');
+        });
+
+        window.addEventListener('pointermove', function (e) {
+          state.pointerX = e.clientX;
+          state.pointerY = e.clientY;
+          state.pointerInside = true;
+
+          if (state.isDragging && !state.chapterOpen) {
+            const dy = e.clientY - state.dragLastY;
+            state.dragLastY = e.clientY;
+            state.dragDistance += Math.abs(dy);
+            state.targetY -= dy * 1.45;
+            state.velocity = -dy * 18;
+            state.lastInteractTime = performance.now();
+          } else if (!state.chapterOpen && !state.isTransitioning) {
+            const hit = pickTermAt(e.clientX, e.clientY);
+            state.hoveredIndex = hit;
+            el.stage.classList.toggle('is-hovering-word', hit !== -1);
+          }
+        });
+
+        window.addEventListener('pointerup', function (e) {
+          if (!state.isDragging) return;
+          state.isDragging = false;
+          el.stage.classList.remove('is-dragging');
+
+          if (state.dragDistance < 8 && !state.chapterOpen && !state.isTransitioning) {
+            const clickedIdx = pickTermAt(e.clientX, e.clientY);
+            if (clickedIdx !== -1) {
+              openChapter(clickedIdx, { pickedItem: lastPickedItem });
+            }
+          }
+        });
+
+        el.stage.addEventListener(
+          'wheel',
+          function (e) {
+            if (state.chapterOpen || state.isTransitioning) return;
+            e.preventDefault();
+            const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+            state.targetY += delta * 1.15;
+            state.velocity = 0;
+            state.lastInteractTime = performance.now();
+          },
+          { passive: false }
+        );
+
+        window.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && state.chapterOpen) {
+            e.preventDefault();
+            closeChapter();
+            return;
+          }
+          if (state.chapterOpen || state.isTransitioning) return;
+
+          if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            scrollToTermIndex((state.activeIndex + 1) % TERMS.length, false);
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            scrollToTermIndex((state.activeIndex - 1 + TERMS.length) % TERMS.length, false);
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            openChapter(state.activeIndex, {});
+          }
+        });
+
+        /* ---------------------------------------------------------------------
+           12. MAIN 60FPS ANIMATION LOOP (VIRTUAL SCROLL + GPU OPTICAL LENS
+               + INTERNAL HERO SPECTRAL REFRACTION RIPPLE ENGINE)
+           --------------------------------------------------------------------- */
+        let lastTime = performance.now();
+        const startTime = lastTime;
+
+        function animate(now) {
+          requestAnimationFrame(animate);
+
+          const dt = Math.min((now - lastTime) / 1000, 0.05);
+          lastTime = now;
+          const elapsedSec = (now - startTime) * 0.001;
+
+          // Smooth sibling fade during shared-title transitions
+          const sibAlpha = 1 - Math.exp(-8.5 * dt);
+          state.stageSiblingOpacity += (state.targetSiblingOpacity - state.stageSiblingOpacity) * sibAlpha;
+
+          // Render home optical lens carousel when visible or transitioning
+          if (!state.chapterOpen || state.isTransitioning) {
+            // Inertial throw decay after drag release
+            if (!state.isDragging && Math.abs(state.velocity) > 0.5) {
+              state.targetY += state.velocity * dt;
+              state.velocity *= Math.exp(-4.2 * dt);
+              if (Math.abs(state.velocity) < 0.5) state.velocity = 0;
+            }
+
+            // Gentle passive drift when idle
+            const idleMs = now - state.lastInteractTime;
+            if (state.driftEnabled && !state.isDragging && !state.chapterOpen && !state.isTransitioning && idleMs > 1800) {
+              state.targetY += 38 * dt;
+            }
+
+            // Exponential damping toward targetY
+            const prevY = state.currentY;
+            const follow = 1 - Math.exp(-9.0 * dt);
+            state.currentY += (state.targetY - state.currentY) * follow;
+
+            const instVel = dt > 0 ? (state.currentY - prevY) / dt : 0;
+            state.smoothVel += (instVel - state.smoothVel) * (1 - Math.exp(-10 * dt));
+
+            // Subtle lens center parallax following cursor
+            const vw = Math.max(window.innerWidth || 1280, 320);
+            const vh = Math.max(window.innerHeight || 800, 320);
+            const targetLensX = state.pointerInside ? ((state.pointerX / vw) - 0.5) * 26 : 0;
+            const targetLensY = state.pointerInside ? ((state.pointerY / vh) - 0.5) * 22 : 0;
+            const lensEase = 1 - Math.exp(-5.0 * dt);
+            state.lensOffsetX += (targetLensX - state.lensOffsetX) * lensEase;
+            state.lensOffsetY += (targetLensY - state.lensOffsetY) * lensEase;
+
+            if (engine) engine.render();
+          }
+
+          // Render internal hero spectral refraction + ripple wave shader when chapter is open
+          if (state.chapterOpen && state.openChapterId !== 'info') {
+            heroRipple.render(dt, elapsedSec);
+          }
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      window.onload = function () {
+        initApp();
+      };
+      if (document.readyState === 'complete') {
+        initApp();
+      }
+    })();
+  </script>
+</body>
+</html>
