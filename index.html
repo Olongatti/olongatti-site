@@ -354,9 +354,11 @@
       cursor: pointer;
     }
 
-    .next-chapter-band .ed-hero-title {
-      color: #0C0C0E;
-    }
+   .next-chapter-band .ed-hero-title {
+    color: #0C0C0E;
+    text-align: left;
+    margin-left: -0.04em;
+   }
 
     .next-chapter-arrow {
       display: inline-block;
@@ -2399,21 +2401,19 @@
                       '</div>'
                     : '') +
                 '</section>' +
+              '</div>' +
 
               /* 4. MINIMALIST NEXT CHAPTER BAND */
               '<section class="mt-8">' +
-                '<button type="button" data-jump-chapter="' + nextIdx + '" class="next-chapter-band">' +
-                  '<div class="relative z-10 w-full mx-auto px-[18%]">' +
-                    '<div class="grid grid-cols-1 lg:grid-cols-12 gap-10">' +
-                      '<div class="lg:col-span-10">' +
-                        '<div class="ed-hero-title">' + nextTerm.label + ' <span class="next-chapter-arrow">→</span></div>' +
-                      '</div>' +
-                    '</div>' +
+                '<button type="button" data-jump-chapter="' + nextIdx + '" class="next-chapter-band justify-start text-left">' +
+                  '<div class="relative z-10 w-full mx-auto px-[18%] text-left">' +
+                    '<div class="ed-hero-title text-left">' + nextTerm.label + ' <span class="next-chapter-arrow">→</span></div>' +
                   '</div>' +
                 '</button>' +
               '</section>' +
             '</div>'
           );
+
         }
 
         function wireChapterInteractions(termIdx) {
