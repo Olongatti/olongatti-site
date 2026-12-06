@@ -368,9 +368,50 @@
     .next-chapter-band:hover .next-chapter-arrow {
       transform: translateX(14px);
     }
+
+/* =========================================================================
+       MOBILE 1-COLUMN STANDARDIZED PADDING SYSTEM (UNDER FIRST HAIRLINE)
+       ========================================================================= */
+    @media (max-width: 1023px) {
+      :root {
+        --mobile-gap-img-img: 20px;   /* 1 — Image to Image */
+        --mobile-gap-img-text: 48px;  /* 2 — Image to Text / Text to Image */
+      }
+
+      /* Space between spread header text and the first image */
+      #chapter-overlay section:has(.ed-plate-btn) > div:first-child {
+        gap: 12px !important;
+        margin-bottom: var(--mobile-gap-img-text) !important;
+      }
+
+      /* Flatten grid/row wrappers so vertical margins collapse cleanly */
+      #chapter-overlay section:has(.ed-plate-btn) > div:not(:first-child),
+      #chapter-overlay section:has(.ed-plate-btn) > div:not(:first-child) div:not(.ed-plate-btn):not(.ed-plate-frame) {
+        display: block !important;
+        margin-top: 0 !important;
+        margin-bottom: 0 !important;
+      }
+
+      /* 1 — Standardized Image-to-Image padding */
+      #chapter-overlay section:has(.ed-plate-btn) .ed-plate-btn {
+        margin-top: var(--mobile-gap-img-img) !important;
+        margin-bottom: var(--mobile-gap-img-img) !important;
+      }
+
+      /* 2 — Standardized Image-to-Text & Text-to-Image padding */
+      #chapter-overlay section:has(.ed-plate-btn) > div:not(:first-child) p.type-body {
+        margin-top: var(--mobile-gap-img-text) !important;
+        margin-bottom: var(--mobile-gap-img-text) !important;
+      }
+    }
+
   </style>
 </head>
 <body>
+
+
+
+
   <!-- =========================================================================
        1. FULL-VIEWPORT GPU OPTICAL LENS TYPOGRAPHY STAGE
        ========================================================================= -->
