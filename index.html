@@ -458,6 +458,9 @@
 './images/design-plate-05.jpg',
 './images/design-plate-06.jpg',
 './images/design-plate-07.jpg',
+'./images/design-plate-08.jpg',
+'./images/design-plate-09.jpg',
+'./images/design-plate-10.jpg',
   ],
           manifesto: 'Design is the structural discipline that unifies flagship storytelling and 1P e-commerce—scaling effortlessly from quiet foundational grids to expressive product launches.',
           note: 'Across Amazon Devices, Rivian, and Google Hardware, systems are built to elevate taste while remaining clear, modular, and engineered for global conversion.',
@@ -478,6 +481,9 @@
 './images/Google-05.mp4',
 './images/Google-06.jpg',
 './images/Google-07.jpg',
+'./images/Google-08.jpg',
+'./images/Google-09.jpg',
+'./images/Google-10.jpg',
   ],
           manifesto: 'Typography establishes architectural tension—pairing razor-tight Swiss grotesque headlines with luminous serif contrast and disciplined monospace telemetry.',
           note: 'Scale, tracking, and generous margins act as spatial framing devices, letting copy breathe like an exhibition catalogue across every viewport.',
@@ -498,6 +504,9 @@
 './images/color-plate-05.jpg',
 './images/color-plate-06.jpg',
 './images/color-plate-07.jpg',
+'./images/color-plate-08.jpg',
+'./images/color-plate-09.jpg',
+'./images/color-plate-10.jpg',
   ],
           manifesto: 'Color enters through the work itself. Pure black gallery walls keep the interface neutral so atmospheric pigments, hardware finishes, and photography command undivided focus.',
           note: 'When chromatic fields appear, they are sourced from architectural daylight, stone, anodized metals, and luminous dusk chambers—always verified for contrast.',
@@ -518,6 +527,9 @@
     './images/art-direction-plate-05.jpg',
     './images/art-direction-plate-06.jpg',
     './images/art-direction-plate-07.jpg',
+    './images/art-direction-plate-08.jpg',
+    './images/art-direction-plate-09.jpg',
+    './images/art-direction-plate-10.jpg',
   ],
           manifesto: 'Art direction turns hardware and brand worlds into unmistakable visual atmospheres—where sculptural light, silence, and architectural scale carry the narrative before a single word is read.',
           note: 'Every frame is composed with cinema-lens restraint: warm travertine daylight, calibrated shadows, and deliberate negative space that let products feel timeless rather than promotional.',
@@ -538,6 +550,9 @@
 './images/motion-plate-05.jpg',
 './images/motion-plate-06.jpg',
 './images/motion-plate-07.jpg',
+'./images/motion-plate-08.jpg',
+'./images/motion-plate-09.jpg',
+'./images/motion-plate-10.jpg',
   ],
           manifesto: 'Motion is structural rather than decorative. Exponential deceleration, subtle physical weight, and quiet pauses between states make digital surfaces feel genuinely engineered.',
           note: 'From WebGL spatial carousels to micro-transitions, timing curves are tuned so movement guides attention effortlessly and never demands it.',
@@ -558,6 +573,9 @@
 './images/prototype-plate-05.jpg',
 './images/prototype-plate-06.jpg',
 './images/prototype-plate-07.jpg',
+'./images/prototype-plate-08.jpg',
+'./images/prototype-plate-09.jpg',
+'./images/prototype-plate-10.jpg',
   ],
           manifesto: 'Prototyping directly in live browser physics bridges creative direction and engineering—validating depth, shader deformation, and touch inertia before production begins.',
           note: 'Instead of static redlines, interactive artifacts let teams experience exact camera perspectives, spring damping, and state choreography firsthand.',
@@ -2364,9 +2382,23 @@
                       '<p class="type-body text-muted">' + term.spreadCopy + '</p>' +
                     '</div>' +
                   '</div>' +
-                  buildSpreadGrid(term.id) +
+                      buildSpreadGrid(term.id) +
+                  (term.plates && term.plates[7]
+                    ? '<div class="mt-24 sm:mt-28 ed-reveal">' +
+                        renderPlate(7, 'aspect-[21/9]') +
+                      '</div>'
+                    : '') +
+                  (term.plates && (term.plates[8] || term.plates[9])
+                    ? '<div class="grid grid-cols-1 lg:grid-cols-12 gap-14 lg:gap-16 items-start mt-24 sm:mt-28">' +
+                        '<div class="lg:col-span-5 ed-reveal">' +
+                          (term.plates[8] ? renderPlate(8, 'aspect-[4/5]') : '') +
+                        '</div>' +
+                        '<div class="lg:col-span-6 lg:col-start-7 lg:mt-24 ed-reveal">' +
+                          (term.plates[9] ? renderPlate(9, 'aspect-[16/10]') : '') +
+                        '</div>' +
+                      '</div>'
+                    : '') +
                 '</section>' +
-              '</div>' +
 
               /* 4. MINIMALIST NEXT CHAPTER BAND */
               '<section class="mt-8">' +
