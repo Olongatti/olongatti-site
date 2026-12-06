@@ -189,6 +189,14 @@
     #chapter-overlay.is-revealing .ed-hero {
       background-color: transparent;
     }
+   
+    #chapter-overlay.is-revealing .ed-hero-media.is-webgl-active {
+      background-color: transparent !important;
+    }
+
+    #chapter-overlay.is-revealing .ed-hero-media.is-webgl-active #ed-hero-img {
+      opacity: 0;
+    }
 
     #chapter-overlay.is-revealing .ed-chapter-body {
       opacity: 0;
@@ -1558,8 +1566,9 @@
               '',
               '  // Leading prismatic halo alpha during reveal/retract',
               '  float halo = exp(-(dist - front) * (dist - front) * 95.0) * edgeFade * 0.72;',
-              '  float alpha = uReveal >= 0.999 ? 1.0 : clamp(revealMask + halo, 0.0, 1.0);',
-              '  if (uReveal <= 0.001 && alpha < 0.01) discard;',
+              '  float closeFade = smoothstep(0.0, 0.16, uReveal);',
+              '  float alpha = uReveal >= 0.999 ? 1.0 : clamp(revealMask + halo, 0.0, 1.0) * closeFade;',
+              '  if (uReveal <= 0.001 || alpha < 0.005) discard;',
               '  gl_FragColor = vec4(finalCol, alpha);',
               '}',
             ].join('\n');
@@ -1626,6 +1635,7 @@
 
     if (webglSafe) {
       canvas.style.display = 'block';
+      if (canvas.parentElement) canvas.parentElement.classList.add('is-webgl-active');
       const tex = new THREE.Texture(imgEl);
       tex.minFilter = THREE.LinearFilter;
       tex.magFilter = THREE.LinearFilter;
@@ -1640,16 +1650,19 @@
     } else {
       // Local file:// preview: let the real <img> show underneath without turning black
       canvas.style.display = 'none';
+      if (canvas.parentElement) canvas.parentElement.classList.remove('is-webgl-active');
       rState.hasTex = false;
       rState.imageEl = imgEl;
     }
   } else {
     canvas.style.display = 'block';
+    if (canvas.parentElement) canvas.parentElement.classList.add('is-webgl-active');
     mat.uniforms.uTex.value = dummyTex;
     mat.uniforms.uHasTex.value = 0.0;
     rState.hasTex = false;
     rState.imageEl = null;
   }
+
 }
 
             function triggerReveal(nx, ny) {
