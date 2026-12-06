@@ -1789,13 +1789,17 @@
            --------------------------------------------------------------------- */
         let lastPickedItem = null;
 
-        function pickTermAt(clientX, clientY) {
+        function pickTermAt(clientX, clientY, isTouch) {
           lastPickedItem = null;
           if (!engine) return -1;
           const vw = Math.max(window.innerWidth || 1280, 320);
           const vh = Math.max(window.innerHeight || 800, 320);
           const lp = getLensParams(vw, vh);
           const items = engine.getItems();
+          const touchMode = Boolean(isTouch) || vw < 768;
+
+          let bestItem = null;
+          let bestDist = Infinity;
 
           for (let i = 0; i < items.length; i++) {
             const it = items[i];
@@ -1803,15 +1807,23 @@
             const far = Math.min(Math.abs(dy) / Math.max(lp.reach, 1), 1.0);
             const k = far < 1 ? state.lensPower * Math.pow(1 - far * far, 2) : 0;
             const visualY = lp.cy + dy * (1 + k);
-            const halfW = it.width * (1 + k * 0.85) * 0.52;
-            const halfH = it.height * (1 + k * 0.65) * 0.34;
-            if (
-              Math.abs(clientX - vw * 0.5) <= halfW &&
-              Math.abs(clientY - visualY) <= halfH
-            ) {
-              lastPickedItem = it;
-              return it.termIdx;
+            const halfW = touchMode
+              ? Math.max(it.width * (1 + k * 0.85) * 0.65, vw * 0.42)
+              : it.width * (1 + k * 0.85) * 0.52;
+            const halfH = touchMode
+              ? Math.max(it.height * (1 + k * 0.65) * 0.46, 46)
+              : it.height * (1 + k * 0.65) * 0.34;
+
+            const distY = Math.abs(clientY - visualY);
+            if (Math.abs(clientX - vw * 0.5) <= halfW && distY <= halfH && distY < bestDist) {
+              bestDist = distY;
+              bestItem = it;
             }
+          }
+
+          if (bestItem) {
+            lastPickedItem = bestItem;
+            return bestItem.termIdx;
           }
           return -1;
         }
@@ -2751,19 +2763,26 @@
         });
 
         window.addEventListener('pointermove', function (e) {
-          state.pointerX = e.clientX;
-          state.pointerY = e.clientY;
-          state.pointerInside = true;
+          if (e.pointerType !== 'touch') {
+            state.pointerX = e.clientX;
+            state.pointerY = e.clientY;
+            state.pointerInside = true;
+          }
 
           if (state.isDragging && !state.chapterOpen) {
             const dy = e.clientY - state.dragLastY;
             state.dragLastY = e.clientY;
             state.dragDistance += Math.abs(dy);
-            state.targetY -= dy * 1.45;
-            state.velocity = -dy * 18;
-            state.lastInteractTime = performance.now();
-          } else if (!state.chapterOpen && !state.isTransitioning) {
-            const hit = pickTermAt(e.clientX, e.clientY);
+
+            // Ignore tiny finger jitter (< 6px) so taps don't nudge the word away
+            const dragDeadzone = e.pointerType === 'touch' ? 6 : 0;
+            if (state.dragDistance > dragDeadzone) {
+              state.targetY -= dy * 1.45;
+              state.velocity = -dy * 18;
+              state.lastInteractTime = performance.now();
+            }
+          } else if (!state.chapterOpen && !state.isTransitioning && e.pointerType !== 'touch') {
+            const hit = pickTermAt(e.clientX, e.clientY, false);
             state.hoveredIndex = hit;
             el.stage.classList.toggle('is-hovering-word', hit !== -1);
           }
@@ -2774,13 +2793,22 @@
           state.isDragging = false;
           el.stage.classList.remove('is-dragging');
 
-          if (state.dragDistance < 8 && !state.chapterOpen && !state.isTransitioning) {
-            const clickedIdx = pickTermAt(e.clientX, e.clientY);
+          const isTouch = e.pointerType === 'touch';
+          const tapThreshold = isTouch ? 24 : 10;
+
+          if (state.dragDistance < tapThreshold && !state.chapterOpen && !state.isTransitioning) {
+            const clickedIdx = pickTermAt(e.clientX, e.clientY, isTouch);
             if (clickedIdx !== -1) {
               openChapter(clickedIdx, { pickedItem: lastPickedItem });
             }
           }
         });
+
+        window.addEventListener('pointercancel', function () {
+          state.isDragging = false;
+          el.stage.classList.remove('is-dragging');
+        });
+
 
         el.stage.addEventListener(
           'wheel',
